@@ -104,9 +104,10 @@ request of the branch you are on.
 ### `puffin read [PR]`
 
 Shows what to know before the diff: title, author, status, branches, size,
-reviewers and labels, then the description rendered as Markdown. Ghostty and
-kitty draw the description's pictures in place. Other terminals, and
-`--links`, show them as links and send the text through the pager.
+reviewers and labels, then the description rendered as Markdown and sent
+through the pager. The description's pictures are shown as links.
+`--pictures` draws them in place in Ghostty or kitty, without the pager. That
+is off by default because it is unreliable inside tmux.
 
 ### `puffin comments [PR]`
 

@@ -84,9 +84,10 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
   puffin prs               every pull request the daemon holds; --json for other tools to read
   puffin reviews           the pull requests waiting on your review
   puffin read [PR]         a pull request's title, people, size and description, rendered,
-                           with its pictures where the terminal can draw them. PR is a
-                           number or link; nothing means this branch's
-      --links              pictures as links, and the pager
+                           with its pictures as links. PR is a number or link; nothing
+                           means this branch's
+      --pictures           draw the pictures in place, in Ghostty or kitty. unreliable
+                           inside tmux, and there is then no pager
   puffin comments [PR]     what has been said on a pull request, rendered: the conversation,
                            then each thread on the diff with the lines it is about
       --unresolved         only the threads still open

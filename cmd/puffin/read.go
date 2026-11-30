@@ -45,7 +45,10 @@ func read(args []string) error {
 	if err != nil {
 		return err
 	}
-	_, links := flags["--links"]
+	// Pictures are off unless asked for. Inside tmux they are drawn past it,
+	// straight to the terminal, and that is too broken to be the default:
+	// they land in the wrong place and a redraw loses them.
+	_, pictures := flags["--pictures"]
 	target := ""
 	if len(rest) > 0 {
 		target = rest[0]
@@ -73,7 +76,7 @@ func read(args []string) error {
 	wrap := min(width-4, readMaxWidth)
 
 	mode := noGraphics
-	if tty && !links {
+	if tty && pictures {
 		mode = detectGraphics(ctx)
 	}
 
