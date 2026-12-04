@@ -69,7 +69,7 @@ Written 2026-11-23, at the end of the session that built puffin.
   until it was restarted, with passthrough the suspect. tmux master has Kitty
   images (from 2026-10-29, built with `--enable-images`); once a release has
   them `read` writes them plainly and tmux keeps them, with no change here.
-- **No notifications.** The only signals are the list and the status bar.
+- **No notifications.** The only signals are the list and the status words.
 - **The left status needs the daemon.** With it stopped, the status bar stops
   updating.
 
@@ -84,9 +84,6 @@ Written 2026-11-23, at the end of the session that built puffin.
   options. Either use it for history or drop it.
 - A way to keep a per-window agent icon on tabs for sessions with several
   agents.
-- Whether `▲` (waiting on you) and `•` (review requests) should become one
-  count was raised and left undecided. They overlap: a re-requested review
-  with a task counts in both.
 
 ## Not yet seen on real work
 
@@ -94,7 +91,7 @@ Written 2026-11-23, at the end of the session that built puffin.
   pull request merging have both been seen.
 - `puffin adopt` on a real monorepo worktree, in particular whether
   `node_modules` survives the move.
-- Clicking a letter or the review count in the status bar.
+- Clicking a letter in the status bar.
 - **`puffin diff` posting a note has never been run against GitHub.** The
   mutation's shape was checked against the schema with a pull request that
   does not exist; the first real `y` is the test.

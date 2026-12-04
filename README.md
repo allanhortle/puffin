@@ -198,7 +198,7 @@ watching:
   something moved. It also refetches every 5 minutes regardless, or every 30
   seconds while a build is running or a pull request is in the merge queue.
 - It reads tmux to see which sessions and windows belong to which task, and
-  writes the status words and counts back to the status bar.
+  writes the status words back to the status bar.
 - It is the only writer to the SQLite database. Every other command is a
   client that talks to it over a unix socket.
 
@@ -253,8 +253,7 @@ In `.tmux.conf`:
 
 - Start the daemon with `puffin start`.
 - Bind `puffin pick` to a key.
-- Use `@puffin_status`, `@puffin_attention`, `@prreview` and `@pr` in the
-  status formats.
+- Use `@puffin_status` and `@pr` in the status formats.
 
 ### Agent state
 

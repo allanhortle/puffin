@@ -135,9 +135,10 @@ func (c *Client) Nudge(ctx context.Context) error {
 	return c.call(ctx, http.MethodPost, api.NudgePath, nil)
 }
 
-// Recount asks the daemon to recount what is waiting on me and show it.
-func (c *Client) Recount(ctx context.Context) error {
-	return c.call(ctx, http.MethodPost, api.AttentionPath, nil)
+// Sync asks the daemon to show what the agents are doing now, without
+// waiting for the next poll.
+func (c *Client) Sync(ctx context.Context) error {
+	return c.call(ctx, http.MethodPost, api.SyncPath, nil)
 }
 
 func (c *Client) Here(ctx context.Context, req api.Here) (store.Task, error) {
