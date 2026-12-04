@@ -38,6 +38,23 @@ type Config struct {
 	// The instructions the name command is run with, as PUFFIN_NAME_PROMPT.
 	// The default command gives it to the model as its system prompt.
 	NamePrompt string `yaml:"name_prompt"`
+	// The flag that starts the agent's conversation under an id of puffin's
+	// choosing, and the one that carries on the conversation with that id. A
+	// routine needs both: its checks are copies of the conversation that set
+	// it up.
+	AgentSessionFlag  string `yaml:"agent_session_flag"`
+	AgentResumeIDFlag string `yaml:"agent_resume_id_flag"`
+	// What the agent in a new routine is told, before what to watch. <task>
+	// stands for the routine's name.
+	RoutinePrompt string `yaml:"routine_prompt"`
+	// What a routine's agent is asked at each check.
+	RoutineCheckPrompt string `yaml:"routine_check_prompt"`
+	// The shell command that runs one check, in the routine's directory. It
+	// is given PUFFIN_SESSION, PUFFIN_TOOLS, PUFFIN_SCHEMA and PUFFIN_PROMPT,
+	// and answers as `claude -p --output-format json` does.
+	RoutineCommand string `yaml:"routine_command"`
+	// How long a routine's reading stays fresh when it does not say: 30m, 4h, 1d.
+	RoutineTTL string `yaml:"routine_ttl"`
 	// What the agent in a new review task is asked to do.
 	ReviewPrompt string `yaml:"review_prompt"`
 	// The name of the tmux server to talk to, as given to `tmux -L`. Empty
@@ -80,6 +97,9 @@ type Layouts struct {
 	Work []Pane `yaml:"work"`
 	// A task made to review somebody else's pull request.
 	Review []Pane `yaml:"review"`
+	// A routine's one window. It has no repository, so only the default
+	// layout's is used.
+	Routine []Pane `yaml:"routine"`
 }
 
 // For is the panes these layouts have for a task of the flow, with no
@@ -126,7 +146,10 @@ type Read struct {
 // Load reads the file at path. A missing file is not an error: every setting
 // has a default.
 func Load(path string) (Config, error) {
-	cfg := Config{Agent: "claude", AgentDirFlag: "--add-dir", AgentResumeFlag: "--continue", NameCommand: DefaultNameCommand, NamePrompt: DefaultNamePrompt, ReviewPrompt: "/code-review", TasksDir: paths.Tasks()}
+	cfg := Config{Agent: "claude", AgentDirFlag: "--add-dir", AgentResumeFlag: "--continue", NameCommand: DefaultNameCommand, NamePrompt: DefaultNamePrompt, ReviewPrompt: "/code-review",
+		AgentSessionFlag: "--session-id", AgentResumeIDFlag: "--resume", RoutinePrompt: DefaultRoutinePrompt,
+		RoutineCheckPrompt: DefaultRoutineCheckPrompt, RoutineCommand: DefaultRoutineCommand, RoutineTTL: "1h",
+		TasksDir: paths.Tasks()}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		// The config was TOML once. Running on defaults instead of it would
@@ -151,7 +174,7 @@ func Load(path string) (Config, error) {
 		layouts[fmt.Sprintf("repo %q", name)] = repo.Panes
 	}
 	for whose, l := range layouts {
-		for flow, panes := range map[string][]Pane{"work": l.Work, "review": l.Review} {
+		for flow, panes := range map[string][]Pane{"work": l.Work, "review": l.Review, "routine": l.Routine} {
 			for i, pane := range panes {
 				switch pane.Split {
 				case "", "horizontal", "vertical":
@@ -171,6 +194,41 @@ func Load(path string) (Config, error) {
 
 // DefaultNameCommand asks a small, quick model, with none of the user's
 // settings, hooks, tools or MCP servers, and keeps no record of having asked.
+// The flags are in this order because --allowedTools takes every word after
+// it, up to the next flag, as a tool.
+const DefaultRoutineCommand = `claude -p --resume "$PUFFIN_SESSION" --fork-session --no-session-persistence --output-format json --allowedTools "$PUFFIN_TOOLS" --json-schema "$PUFFIN_SCHEMA" "$PUFFIN_PROMPT"`
+
+const DefaultRoutinePrompt = `This task is a routine: something to keep an eye on, read again and again.
+puffin will come back to this conversation whenever the last reading has gone
+stale and ask you to check again, with nobody there to answer questions.
+
+Set it up now:
+
+1. Work out how to get the data, and take a first reading. Ask me if it is
+   not clear what counts as news.
+2. Write routine.md here: what is watched, exactly how to fetch it (tool
+   names, queries, ids, date ranges), and the rule for what is news worth my
+   attention and what is not.
+3. Write readings.md here: a dated log of readings, starting with this one.
+   It is your only memory from one check to the next, so keep it short and
+   keep it current.
+4. Show me the first reading.
+5. Then run: puffin routine --ready --task <task> --headline "<the reading in a few words>" --tools "<tools>"
+   A check may use only the tools named there, space separated. Name every
+   MCP tool a check calls by its full name, and Read, Edit and Write for the
+   two files. Leave out anything that changes data anywhere else.
+
+What to watch:
+
+`
+
+const DefaultRoutineCheckPrompt = `Check again. Follow routine.md: take a new reading and compare it with readings.md, then add it to readings.md.
+
+Answer with:
+- changed: true only if there is news worth my attention by routine.md's rule. A number that moved as it always does is not news.
+- headline: one line under 60 characters, the number first.
+- report: a few lines of markdown. What moved, by how much, against what, and anything odd about the data.`
+
 const DefaultNameCommand = `claude -p --model haiku --system-prompt "$PUFFIN_NAME_PROMPT" --no-session-persistence --tools "" --setting-sources "" --strict-mcp-config`
 
 // DefaultNamePrompt is the auto_name system prompt from workmux.

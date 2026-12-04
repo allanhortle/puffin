@@ -20,6 +20,7 @@ const (
 	Machine         // checks are running, or it is in the merge queue
 	Reviewer        // out for review
 	Asleep          // snoozed: put down here by hand until something about it moves
+	Watching        // a routine with nothing new to say
 	Finished        // every pull request merged or closed; ready to sweep
 	Standing        // lives in a directory of its own with nothing to follow; always last
 )
@@ -141,6 +142,15 @@ func (m *Manager) Snooze(ctx context.Context, slug string, wake bool) (store.Tas
 		if t.Slug != slug {
 			continue
 		}
+		// A routine is not put to sleep: it is read, and comes back by itself
+		// when a check finds something new. Waking one says it is unread.
+		if t.Routine != nil {
+			if err := m.store.SeeRoutine(ctx, t.ID, wake, time.Now()); err != nil {
+				return t, err
+			}
+			m.syncSoon(ctx)
+			return m.store.Task(ctx, slug)
+		}
 		t.Snooze = ""
 		if !wake {
 			t.Snooze = Looks(t)
@@ -154,6 +164,9 @@ func (m *Manager) Snooze(ctx context.Context, slug string, wake bool) (store.Tas
 func Rank(t store.Task) int {
 	if t.State != store.TaskOpen {
 		return Finished
+	}
+	if t.Routine != nil {
+		return RankRoutine(t)
 	}
 	if Snoozed(t) {
 		return Asleep
@@ -225,6 +238,9 @@ type Summary struct {
 // there is still something to say: that the task lives in a directory as it
 // is, that it has not got as far as one, or that it is an exploration.
 func Summarise(t store.Task) Summary {
+	if t.Routine != nil && t.State == store.TaskOpen {
+		return summariseRoutine(*t.Routine)
+	}
 	live := Live(t)
 	if t.State != store.TaskOpen {
 		live = t.Changes // a finished task shows how it ended
@@ -285,6 +301,9 @@ func (m *Manager) SyncStatus(ctx context.Context) error {
 	}
 	letters := map[string]string{}
 	for _, t := range tasks {
+		if t.Routine != nil {
+			t.Routine.Checking = m.isChecking(t.ID)
+		}
 		letters[t.Slug] = letter(t)
 	}
 	for session, have := range shown {
@@ -332,6 +351,11 @@ func (m *Manager) TasksSince(ctx context.Context, since time.Time) ([]store.Task
 // withAgents says what each open task's agents are doing. A finished task
 // has none, and its name may since have gone to another.
 func (m *Manager) withAgents(ctx context.Context, tasks []store.Task) []store.Task {
+	for i := range tasks {
+		if r := tasks[i].Routine; r != nil {
+			r.Checking = m.isChecking(tasks[i].ID)
+		}
+	}
 	agents, err := m.tmux.Agents(ctx)
 	if err != nil {
 		return tasks // the list is still worth having without them

@@ -64,6 +64,11 @@ type Manager struct {
 	mu sync.Mutex
 	// When each clone's default branch was last fetched, under mu.
 	fetched map[string]time.Time
+
+	// The routines being checked now, by task, and room for only so many.
+	checkMu    sync.Mutex
+	checking   map[int64]bool
+	checkSlots chan struct{}
 }
 
 // Every connection to the remote costs seconds before any work is done, so
@@ -72,7 +77,8 @@ type Manager struct {
 const baseFresh = 5 * time.Minute
 
 func New(cfg config.Config, st *store.Store, tm tmux.Client) *Manager {
-	return &Manager{cfg: cfg, store: st, tmux: tm, fetched: map[string]time.Time{}}
+	return &Manager{cfg: cfg, store: st, tmux: tm, fetched: map[string]time.Time{},
+		checking: map[int64]bool{}, checkSlots: make(chan struct{}, checksAtOnce)}
 }
 
 // Scan looks one level into each configured root for clones and records them.
@@ -627,6 +633,9 @@ func (m *Manager) openSession(ctx context.Context, t store.Task, prompt string, 
 	file, err := m.savePrompt(t, rootWindow, prompt)
 	if err != nil {
 		return err
+	}
+	if t.Routine != nil {
+		return m.layout(ctx, pane, t.Dir, m.routinePanes(), m.routineAgent(*t.Routine, file, resume), "")
 	}
 	agent := m.agent(t.Reads, file, resume)
 	// A repository worked on in place is laid out as its worktree would be.

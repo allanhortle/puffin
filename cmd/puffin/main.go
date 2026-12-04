@@ -57,7 +57,21 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
   puffin pick              one list of your tasks and the reviews asked of you, whatever
                            waits on you first. enter goes to it, starting a review if it is
                            one; ctrl-o opens the pull request; ctrl-r refetches; ctrl-s sweeps;
-                           ctrl-x snoozes the task, or wakes it
+                           ctrl-x snoozes the task, or wakes it. opening it has every
+                           routine whose reading has gone stale read again, and the list
+                           redraws as each answers
+  puffin routine [what to watch...]
+                           make a routine: an agent told what to keep an eye on, which
+                           works out how with you and is then asked again, unattended,
+                           each time you open the list with its reading gone stale. news
+                           puts it at the top of the list until you snooze it
+      --ttl 4h             how long a reading stays fresh: 30m, 4h, 1d
+      --name NAME          the routine's name, instead of one made from the prompt
+      -e, --edit           write what to watch in $EDITOR
+      --ready --tools "…"  for the routine's agent: it is set up, and its checks may use
+                           these tools and no others; --headline is its first reading
+      --check [NAME]       read it again now, whatever its age
+  puffin reading [NAME]    a routine's last reading; --follow to keep showing it
   puffin pr N              make, or return to, the task for a pull request: a worktree on its
                            branch. one of yours to carry on with, or one to review, with an
                            agent started on the review. OWNER/REPO#N if N alone is ambiguous
@@ -82,7 +96,8 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
   puffin close [NAME]      remove a task's worktrees, session and directory
       --force              even if a worktree has uncommitted work
   puffin snooze [NAME]     put a task at the bottom of the list until something about it
-                           moves: a status, a thread, a push, or its agent
+                           moves: a status, a thread, a push, or its agent. for a routine,
+                           say its news is read, until a check finds more
       --off                wake it now
   puffin sweep             close every task whose pull requests have all merged or closed
   puffin reopen [NAME]     there is more to do on a task whose pull requests have all
@@ -185,6 +200,10 @@ func main() {
 		err = closeTask(args)
 	case "reopen":
 		err = reopen(arg)
+	case "routine":
+		err = routine(args)
+	case "reading":
+		err = reading(args)
 	case "snooze":
 		err = snooze(args)
 	case "agent":
@@ -1164,6 +1183,16 @@ func printTask(t store.Task, detail bool) {
 	}
 	fmt.Println(line)
 	switch {
+	case t.Routine != nil:
+		sum := task.Summarise(t)
+		fmt.Printf("      %s %s\n", paint(sum.Colour, fmt.Sprintf("%-*s", wordWidth, sum.Word)),
+			paint("colour242", "routine, fresh for "+span(time.Duration(t.Routine.TTLSecs)*time.Second)))
+		if t.Routine.Headline != "" {
+			fmt.Println("      " + t.Routine.Headline)
+		}
+		if t.Routine.Error != "" {
+			fmt.Println("      " + paint("red", t.Routine.Error))
+		}
 	case t.InPlace:
 		fmt.Println("      " + paint("colour242", "in place, "+t.Dir))
 	case len(t.Worktrees) == 0:
@@ -1287,6 +1316,10 @@ func pickLine(t store.Task) pickRow {
 	if title == t.Slug {
 		title = ""
 	}
+	// A routine says what it last read, once it has read anything.
+	if t.Routine != nil && t.Routine.Headline != "" {
+		title = t.Routine.Headline
+	}
 	return pickRow{key: taskRow + " " + t.Slug,
 		status: marker(task.Rank(t) == task.Mine) + column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " ",
 		name:   name, author: sum.Author, title: title, bold: true}
@@ -1370,11 +1403,15 @@ func pick(args []string) error {
 		return err
 	}
 	colourful = os.Getenv("NO_COLOR") == "" // fzf reads the colours, whatever stdout is
+	_, list := flags["--list"]
+	if !list {
+		checkStale() // before the list is drawn, so that it says what is being read
+	}
 	lines, err := pickLines()
 	if err != nil {
 		return err
 	}
-	if _, list := flags["--list"]; list {
+	if list {
 		for _, line := range lines {
 			fmt.Println(line)
 		}
@@ -1386,6 +1423,11 @@ func pick(args []string) error {
 		return err
 	}
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	socket := pickSocket()
+	defer os.Remove(socket)
+	following, stopFollowing := context.WithCancel(context.Background())
+	defer stopFollowing()
+	go followRoutines(following, socket, q(self)+" pick --list")
 	// Drawn as the file finder in my editor is: nothing but the list, the
 	// prompt under it, green for the row the pointer is on and for what
 	// matched, and grey for everything that is not the list.
@@ -1393,6 +1435,7 @@ func pick(args []string) error {
 		"--style", "minimal", "--no-reverse",
 		"--color", "fg+:2,bg+:-1,hl:2,hl+:-1,pointer:2,border:242,info:242,prompt:242",
 		"--expect", "ctrl-o",
+		"--listen", socket,
 		"--bind", "ctrl-r:reload(" + q(self) + " refresh >/dev/null 2>&1; " + q(self) + " pick --list)",
 		// What the sweep closed, and what it kept and why, becomes the header:
 		// a sweep that silently did nothing would look like a key that failed.
@@ -1693,10 +1736,19 @@ func snooze(args []string) error {
 			wake = wake || (t.Slug == slug && task.Snoozed(t))
 		}
 	}
-	if _, err := c.Snooze(ctx, slug, wake); err != nil {
+	t, err := c.Snooze(ctx, slug, wake)
+	if err != nil {
 		return err
 	}
 	if _, picked := flags["--row"]; picked {
+		return nil
+	}
+	if t.Routine != nil {
+		if wake {
+			fmt.Println(slug, "is unread again")
+		} else {
+			fmt.Println("read", slug+": it comes back when a check finds something new")
+		}
 		return nil
 	}
 	if wake {

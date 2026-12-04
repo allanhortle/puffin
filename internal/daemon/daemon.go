@@ -42,6 +42,9 @@ type daemon struct {
 	tasks     *task.Manager
 	startedAt time.Time
 	shutdown  context.CancelFunc
+	// The daemon's own lifetime, for work that outlives the request that
+	// asked for it.
+	ctx context.Context
 }
 
 // Run serves until ctx is cancelled or a client asks it to stop.
@@ -85,6 +88,7 @@ func Run(ctx context.Context, opts Options) error {
 		poller:    newPoller(st, tm, tasks),
 		startedAt: time.Now().UTC(),
 		shutdown:  cancel,
+		ctx:       ctx,
 	}
 
 	var polling sync.WaitGroup
@@ -131,6 +135,9 @@ func Run(ctx context.Context, opts Options) error {
 	mux.HandleFunc("POST "+api.NudgePath, d.nudge)
 	mux.HandleFunc("GET "+api.StatsPath, d.stats)
 	mux.HandleFunc("POST "+api.ReopenPath, d.reopen)
+	mux.HandleFunc("POST "+api.RoutinesPath, d.newRoutine)
+	mux.HandleFunc("POST "+api.ReadyPath, d.routineReady)
+	mux.HandleFunc("POST "+api.CheckPath, d.check)
 	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -367,6 +374,35 @@ func (d *daemon) newTask(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	t, err := d.tasks.New(ctx, req)
 	finish(ctx, t, err)
+}
+
+func (d *daemon) newRoutine(w http.ResponseWriter, r *http.Request) {
+	var req api.NewRoutine
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		reply(w, http.StatusBadRequest, api.Error{Error: err.Error()})
+		return
+	}
+	ctx, cancel := detached(w, r)
+	defer cancel()
+	t, err := d.tasks.NewRoutine(ctx, req)
+	finish(ctx, t, err)
+}
+
+func (d *daemon) routineReady(w http.ResponseWriter, r *http.Request) {
+	var req api.RoutineReady
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		reply(w, http.StatusBadRequest, api.Error{Error: err.Error()})
+		return
+	}
+	t, err := d.tasks.RoutineReady(r.Context(), req)
+	answer(w, t, err)
+}
+
+// check starts the checks and answers at once. They run under the daemon's
+// own context, since the request that asked is over long before they are.
+func (d *daemon) check(w http.ResponseWriter, r *http.Request) {
+	started, err := d.tasks.Check(d.ctx, r.URL.Query().Get("task"))
+	answer(w, api.Checked{Started: started}, err)
 }
 
 func (d *daemon) attach(w http.ResponseWriter, r *http.Request) {

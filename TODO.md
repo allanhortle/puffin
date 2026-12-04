@@ -73,6 +73,29 @@ Written 2026-11-23, at the end of the session that built puffin.
 - **The left status needs the daemon.** With it stopped, the status bar stops
   updating.
 
+## Routines, built 2026-12-04
+
+- **Only seen on a toy.** One routine watching a number in a file, set up by
+  a headless agent, was checked from the picker and redrew as `new`. A
+  routine on Mixpanel, set up by the interactive agent in its pane, has not
+  been made. Mixpanel's tools were seen to load and answer in a headless
+  resumed session.
+- **A check uses the agent's default model.** Put `--model` in
+  `routine_command` to make checks cheaper.
+- **A check that is refused a tool is `broken`**, and says which. The list of
+  tools only changes by running `puffin routine --ready --tools` again.
+- **A routine is checked only from `puffin pick`.** `puffin tasks` shows the
+  reading as it is and starts nothing.
+- **A picker left open does not start checks** for readings that go stale
+  while it is open.
+- **A broken routine is not tried again** until its failure is itself older
+  than the ttl, or `puffin routine --check`.
+- **A routine is an ordinary `work` task with a row in `routine`**, because
+  adding a flow to the check on `task.flow` means rebuilding the table.
+  `puffin tasks --mine` lists it.
+- **`puffin stats` knows nothing of routines.** News is logged as `reading`
+  events, and nothing reads them yet.
+
 ## Not built
 
 - Browsing every open PR in the org. It went with `prq`, which was removed

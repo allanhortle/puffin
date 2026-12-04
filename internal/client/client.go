@@ -182,6 +182,30 @@ func (c *Client) Snooze(ctx context.Context, task string, wake bool) (store.Task
 	return t, c.call(ctx, http.MethodPost, api.SnoozePath+"?"+q.Encode(), &t)
 }
 
+func (c *Client) NewRoutine(ctx context.Context, req api.NewRoutine) (store.Task, error) {
+	var t store.Task
+	return t, c.send(ctx, api.RoutinesPath, req, &t)
+}
+
+func (c *Client) RoutineReady(ctx context.Context, req api.RoutineReady) (store.Task, error) {
+	var t store.Task
+	body, err := json.Marshal(req)
+	if err != nil {
+		return t, err
+	}
+	return t, c.do(ctx, http.MethodPost, api.ReadyPath, bytes.NewReader(body), &t)
+}
+
+// Check starts a check of every stale routine, or of task whatever its age.
+func (c *Client) Check(ctx context.Context, task string) (api.Checked, error) {
+	var out api.Checked
+	path := api.CheckPath
+	if task != "" {
+		path += "?" + url.Values{"task": {task}}.Encode()
+	}
+	return out, c.call(ctx, http.MethodPost, path, &out)
+}
+
 func (c *Client) Sweep(ctx context.Context) (api.Swept, error) {
 	var swept api.Swept
 	return swept, c.send(ctx, api.SweepPath, nil, &swept)

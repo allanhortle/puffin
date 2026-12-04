@@ -65,7 +65,9 @@ type Task struct {
 	Snooze string `json:"snooze,omitempty"`
 	// What the task's agents are doing, the most pressing of them: waiting,
 	// working or done. Read from tmux when the task is listed, never stored.
-	Agent     string       `json:"agent,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	// Set when the task is a routine: something watched, not something made.
+	Routine   *Routine     `json:"routine,omitempty"`
 	Reads     []Repo       `json:"reads"`
 	Worktrees []Worktree   `json:"worktrees"`
 	Changes   []TaskChange `json:"changes"`
@@ -270,6 +272,16 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	}
 	if err := reads.Close(); err != nil {
 		return nil, err
+	}
+
+	routines, err := s.routines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for id, r := range routines {
+		if t := byID[id]; t != nil {
+			t.Routine = r
+		}
 	}
 
 	worktrees, err := s.LiveWorktrees(ctx)
