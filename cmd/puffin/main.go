@@ -13,12 +13,16 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/term"
 
 	"github.com/allanhortle/puffin/internal/api"
 	"github.com/allanhortle/puffin/internal/client"
@@ -63,7 +67,15 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
   puffin adopt [PATH]      make a task out of an existing worktree, here or at PATH, by
                            moving it into the task as it stands
       --name NAME          the task's name, instead of the branch's
-  puffin tasks [NAME]      every task, or one, with its worktrees and pull requests; --json
+  puffin tasks [NAME]      every task, as the picker lists them, or one with its worktrees
+                           and pull requests; --json
+      --since WHEN         the tasks something has happened to since then, finished ones
+                           too: today, yesterday, a date, or 3d or 12h ago
+      --today              the same as --since today
+      --mine               only my own work
+      --others             only other people's pull requests, which I have a task to review
+      --state STATE        only those in a state: the word a row starts with, such as merged
+                           or review, or open, done or discarded. several with commas
   puffin switch NAME       go to a task's session, bringing it back if it has gone
   puffin rename [NAME] NEW give a task and its session another name; the directory and
                            branches keep theirs
@@ -1036,14 +1048,77 @@ func ranked() ([]store.Task, error) {
 	return all, nil
 }
 
+// sinceTime reads where a list should start: today, yesterday, a date, or
+// so many days or hours ago. A day starts at midnight here, not in UTC.
+func sinceTime(s string, now time.Time) (time.Time, error) {
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	switch s {
+	case "today":
+		return midnight, nil
+	case "yesterday":
+		return midnight.AddDate(0, 0, -1), nil
+	}
+	if day, err := time.ParseInLocation("2006-01-02", s, now.Location()); err == nil {
+		return day, nil
+	}
+	if n, err := strconv.Atoi(strings.TrimRight(s, "dh")); err == nil && n > 0 && len(s) > 1 {
+		switch s[len(s)-1] {
+		case 'd':
+			return now.AddDate(0, 0, -n), nil
+		case 'h':
+			return now.Add(-time.Duration(n) * time.Hour), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("since %q: want today, yesterday, a date like 2026-12-01, or 3d or 12h", s)
+}
+
 func tasks(args []string) error {
-	flags, rest, err := parse(args)
+	flags, rest, err := parse(args, "--since", "--state")
 	if err != nil {
 		return err
 	}
-	all, err := ranked()
-	if err != nil {
+	since := last(flags["--since"])
+	if _, today := flags["--today"]; today {
+		since = "today"
+	}
+	var all []store.Task
+	var from time.Time
+	if since != "" {
+		if from, err = sinceTime(since, time.Now()); err != nil {
+			return err
+		}
+		ctx, cancel := timeout(clientTimeout)
+		defer cancel()
+		if all, err = daemonClient().TasksSince(ctx, from); err != nil {
+			return err
+		}
+		sort.SliceStable(all, func(i, j int) bool { return task.Rank(all[i]) < task.Rank(all[j]) })
+	} else if all, err = ranked(); err != nil {
 		return err
+	}
+	// Mine is work of my own, and the others are somebody else's pull
+	// requests that I have a task to review.
+	_, mine := flags["--mine"]
+	_, others := flags["--others"]
+	if mine != others {
+		kept := all[:0]
+		for _, t := range all {
+			if (t.Flow == "review") == others {
+				kept = append(kept, t)
+			}
+		}
+		all = kept
+	}
+	// A state is the word a row starts with, or what became of the task:
+	// open, done or discarded. Several, with commas or by repeating the flag.
+	if wanted := strings.Split(strings.Join(flags["--state"], ","), ","); len(flags["--state"]) > 0 {
+		kept := all[:0]
+		for _, t := range all {
+			if slices.Contains(wanted, t.State) || slices.Contains(wanted, task.Summarise(t).Word) {
+				kept = append(kept, t)
+			}
+		}
+		all = kept
 	}
 	if _, asJSON := flags["--json"]; asJSON {
 		enc := json.NewEncoder(os.Stdout)
@@ -1059,8 +1134,21 @@ func tasks(args []string) error {
 		}
 		return fmt.Errorf("%q: %w", rest[0], store.ErrNoTask)
 	}
-	for _, t := range all {
-		printTask(t, false)
+	// The list the picker shows, a row a task, cut to the terminal so that a
+	// long title does not wrap the columns out of line.
+	width := 0
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		width, _, _ = term.GetSize(int(os.Stdout.Fd()))
+	}
+	rows := make([]pickRow, len(all))
+	for i, t := range all {
+		rows[i] = pickLine(t)
+	}
+	if since != "" {
+		fmt.Println(paint("colour242", fmt.Sprintf("  %s since %s", plural(len(all), "task", "tasks"), from.Format("Mon 2 Jan 15:04"))))
+	}
+	for _, line := range layOut(rows, width) {
+		fmt.Println(line)
 	}
 	return nil
 }
@@ -1130,13 +1218,50 @@ const (
 	lettersWidth = wordWidth + 1 + 2 + 1 + 3
 )
 
-// pickLine is one task as the list shows it. The first field says what Enter
-// should act on, and is not displayed.
+// pickRow is one row of the list before it is laid out: what Enter should
+// act on, which is not displayed, then the status, the name, whose pull
+// request it is when it is not mine, and the title.
+type pickRow struct {
+	key, status, name, author, title string
+	bold                             bool
+}
+
+// What a row's status takes up: the marker, the status column and the space
+// after it, the agent's icon and the space after that.
+const statusShown = 2 + lettersWidth + 1 + 2
+
+// layOut makes the rows into lines whose authors all start in one column, a
+// little past the longest name, and whose titles all start in the next. A
+// width cuts each title to fit a line that long; none leaves it whole.
+func layOut(rows []pickRow, lineWidth int) []string {
+	width, authors := 0, 0
+	for _, r := range rows {
+		width = max(width, utf8.RuneCountInString(r.name))
+		authors = max(authors, utf8.RuneCountInString(r.author))
+	}
+	lines := make([]string, len(rows))
+	for i, r := range rows {
+		name := r.name
+		if r.bold {
+			name = paint("bold", name)
+		}
+		title := []rune(r.title)
+		if room := lineWidth - statusShown - (width + 2) - (authors + 2); lineWidth > 0 && len(title) > max(room, 0) {
+			title = append(title[:max(room-1, 0)], '…')
+		}
+		lines[i] = r.status + column(name, utf8.RuneCountInString(r.name), width+2) +
+			column(paint("blue", r.author), utf8.RuneCountInString(r.author), authors+2) +
+			paint("colour242", string(title))
+	}
+	return lines
+}
+
+// pickLine is one task as the list shows it.
 //
 // A task shows one letter however many pull requests it has: the most
 // pressing, which is the one that decides where the task sorts, then how many
 // more there are. A stack of eight is one piece of work, not eight letters.
-func pickLine(t store.Task) string {
+func pickLine(t store.Task) pickRow {
 	sum := task.Summarise(t)
 	word, colour, threads, more := sum.Word, sum.Colour, "", ""
 	if sum.Unresolved > 0 {
@@ -1162,9 +1287,9 @@ func pickLine(t store.Task) string {
 	if title == t.Slug {
 		title = ""
 	}
-	return strings.Join([]string{taskRow + " " + t.Slug,
-		marker(task.Rank(t) == task.Mine) + column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " " + paint("bold", name),
-		paint("colour242", title)}, "\t")
+	return pickRow{key: taskRow + " " + t.Slug,
+		status: marker(task.Rank(t) == task.Mine) + column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " ",
+		name:   name, author: sum.Author, title: title, bold: true}
 }
 
 // marker flags a row that is waiting on me.
@@ -1183,10 +1308,11 @@ func agentIcon(state string) string {
 }
 
 // reviewLine is a pull request asking for my review that has no task yet.
-func reviewLine(p pr.PR) string {
+func reviewLine(p pr.PR) pickRow {
 	name := fmt.Sprintf("%s#%d", p.Repo[strings.Index(p.Repo, "/")+1:], p.Number)
-	return strings.Join([]string{fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number),
-		marker(true) + column(paint("red", "review"), len("review"), lettersWidth) + "  " + name, paint("colour242", p.Title+" @"+p.Author)}, "\t")
+	return pickRow{key: fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number),
+		status: marker(true) + column(paint("red", "review"), len("review"), lettersWidth+1) + "  ",
+		name:   name, author: p.Author, title: p.Title}
 }
 
 // pickLines is the one list: my tasks and the reviews asked of me, whatever
@@ -1209,7 +1335,7 @@ func pickLines() ([]string, error) {
 			tasked[fmt.Sprintf("%s#%d", c.Repo, c.Number)] = true
 		}
 	}
-	var lines []string
+	var lines []pickRow
 	reviews := func() {
 		for _, p := range asked.PRs {
 			if !tasked[fmt.Sprintf("%s#%d", p.Repo, p.Number)] {
@@ -1228,7 +1354,11 @@ func pickLines() ([]string, error) {
 	if !placed {
 		reviews()
 	}
-	return lines, nil
+	out := layOut(lines, 0)
+	for i, row := range lines {
+		out[i] = row.key + "\t" + out[i]
+	}
+	return out, nil
 }
 
 // pick is the one list, in a finder. Enter goes to a task, or starts the
@@ -1256,7 +1386,12 @@ func pick(args []string) error {
 		return err
 	}
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-	fzf := []string{"--ansi", "--no-sort", "--reverse", "--delimiter", "\t", "--with-nth", "2..",
+	// Drawn as the file finder in my editor is: nothing but the list, the
+	// prompt under it, green for the row the pointer is on and for what
+	// matched, and grey for everything that is not the list.
+	fzf := []string{"--ansi", "--no-sort", "--delimiter", "\t", "--with-nth", "2..",
+		"--style", "minimal", "--no-reverse",
+		"--color", "fg+:2,bg+:-1,hl:2,hl+:-1,pointer:2,border:242,info:242,prompt:242",
 		"--expect", "ctrl-o",
 		"--bind", "ctrl-r:reload(" + q(self) + " refresh >/dev/null 2>&1; " + q(self) + " pick --list)",
 		// What the sweep closed, and what it kept and why, becomes the header:

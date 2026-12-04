@@ -179,7 +179,10 @@ approval.
 
 | Command                    | What it does                                                                                                                    |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `puffin tasks [NAME]`      | Prints every task, or one, with its worktrees and pull requests.                                                                |
+| `puffin tasks [NAME]`      | Lists every task as the picker does: status, name, author, title. With a name, prints that task with its worktrees and pull requests. |
+| `puffin tasks --since WHEN` | Lists the tasks something has happened to since then, finished and swept ones too. `WHEN` is `today`, `yesterday`, a date, or `3d` or `12h`. `--today` is short for `--since today`. |
+| `puffin tasks --mine`, `--others` | Lists only your own work, or only other people's pull requests that you have a task to review. Works with `--since` and `--state`. |
+| `puffin tasks --state STATE` | Lists only the tasks in a state: the word a row starts with, such as `merged` or `review`, or `open`, `done` or `discarded`. Several with commas. Works with `--since`. |
 | `puffin switch NAME`       | Goes to a task's session, rebuilding it if it has gone.                                                                         |
 | `puffin rename [NAME] NEW` | Renames a task and its session. The directory and branches keep their names.                                                    |
 | `puffin close [NAME]`      | Removes a task's worktrees, session and directory. A worktree with uncommitted work stops it unless you pass `--force`.         |
