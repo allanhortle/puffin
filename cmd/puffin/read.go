@@ -98,7 +98,7 @@ func read(args []string) error {
 	}
 
 	var out bytes.Buffer
-	out.WriteString(readHeader(d, status, mode != noGraphics))
+	out.WriteString(readHeader(d, status, tty))
 	cell := cellSize(ctx)
 	for _, line := range strings.SplitAfter(rendered, "\n") {
 		if n, ok := pictureAt(line); ok && n < len(images) {
