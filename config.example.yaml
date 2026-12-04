@@ -28,12 +28,24 @@ agent: claude
 # The repository a new task is for when `puffin new` is run outside any.
 # default_repo: owner/name
 
+# How a window is laid out in every repository that does not say for itself:
+# its panes, in order, for each type of task. A work task is one made to
+# change something, and a review task is somebody else's pull request.
+# <agent> stands for the agent command. With no panes anywhere, a window is
+# one agent.
+panes:
+  review:
+    - command: puffin read
+    - split: vertical
+      command: <agent>
+      focus: true
+
 # What each repository needs, keyed by owner/name.
 repos:
   owner/name:
     # Work here happens on branches, each task in a worktree of its own.
     # Without this the repository is worked on in place: a task is a session
-    # in the clone itself, and nothing below applies.
+    # in the clone itself, and of what is below only the panes apply.
     worktree: true
     # Globs, relative to the main clone, copied into a new worktree.
     copy:
@@ -45,19 +57,14 @@ repos:
     # Run in a worktree before it is removed.
     pre_remove:
       - yarn stack down || true
-    # The window's panes, in order, for each type of task: work, and review
-    # (somebody else's pull request). A type left out uses work's. <agent>
-    # stands for the agent command, <setup> for the setup commands.
+    # This repository's own panes, which come before the ones above. A type
+    # left out here uses the one above, so a review is still laid out as
+    # every other repository's is. <setup> stands for the setup commands.
     panes:
       work:
         - command: clear
         - split: horizontal
           command: tail -f setup.log
-        - split: vertical
-          command: <agent>
-          focus: true
-      review:
-        - command: puffin read
         - split: vertical
           command: <agent>
           focus: true

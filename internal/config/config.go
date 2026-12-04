@@ -45,6 +45,9 @@ type Config struct {
 	TmuxSocket string `yaml:"tmux_socket"`
 	// The repository a new task is for when it is not started inside one.
 	DefaultRepo string `yaml:"default_repo"`
+	// How a window is laid out in any repository that does not say for
+	// itself, for each type of task.
+	Panes Layouts `yaml:"panes"`
 	// Keyed by owner/name.
 	Repo map[string]Repo `yaml:"repos"`
 	// How `puffin read` shows a description.
@@ -65,12 +68,12 @@ type Repo struct {
 	Setup []string `yaml:"setup"`
 	// Shell commands run in a worktree before it is removed.
 	PreRemove []string `yaml:"pre_remove"`
-	// How a worktree's window is laid out, for each type of task.
+	// How a window is laid out, for each type of task. A type left out is
+	// laid out as the config's own panes say.
 	Panes Layouts `yaml:"panes"`
 }
 
-// Layouts is a window's panes, in order, for each type of task. A type with
-// none uses work's, and work with none is a single agent pane.
+// Layouts is a window's panes, in order, for each type of task.
 type Layouts struct {
 	// A task made to change something: from a prompt, adopted, or one of my
 	// own pull requests picked back up.
@@ -79,12 +82,28 @@ type Layouts struct {
 	Review []Pane `yaml:"review"`
 }
 
-// For is the panes a task of the flow gets.
+// For is the panes these layouts have for a task of the flow, with no
+// falling back to another type.
 func (l Layouts) For(flow string) []Pane {
-	if flow == "review" && len(l.Review) > 0 {
+	if flow == "review" {
 		return l.Review
 	}
 	return l.Work
+}
+
+// PanesFor is how a window is laid out for a task of the flow in a
+// repository, named owner/name. The repository's own layout for that type
+// comes first, then the config's for that type, so a repository that only
+// lays out its work still gets the reviews everything else does. A review
+// with neither is laid out as work is. None at all means a single agent.
+func (c Config) PanesFor(repo, flow string) []Pane {
+	own := c.Repo[repo].Panes
+	for _, panes := range [][]Pane{own.For(flow), c.Panes.For(flow), own.Work, c.Panes.Work} {
+		if len(panes) > 0 {
+			return panes
+		}
+	}
+	return nil
 }
 
 type Pane struct {
@@ -127,14 +146,18 @@ func Load(path string) (Config, error) {
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: %w", path, err)
 	}
+	layouts := map[string]Layouts{"the default": cfg.Panes}
 	for name, repo := range cfg.Repo {
-		for flow, panes := range map[string][]Pane{"work": repo.Panes.Work, "review": repo.Panes.Review} {
+		layouts[fmt.Sprintf("repo %q", name)] = repo.Panes
+	}
+	for whose, l := range layouts {
+		for flow, panes := range map[string][]Pane{"work": l.Work, "review": l.Review} {
 			for i, pane := range panes {
 				switch pane.Split {
 				case "", "horizontal", "vertical":
 				default:
-					return cfg, fmt.Errorf("%s: repo %q %s pane %d: split must be horizontal or vertical, not %q",
-						path, name, flow, i+1, pane.Split)
+					return cfg, fmt.Errorf("%s: %s %s pane %d: split must be horizontal or vertical, not %q",
+						path, whose, flow, i+1, pane.Split)
 				}
 			}
 		}

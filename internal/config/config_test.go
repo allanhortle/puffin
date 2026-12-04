@@ -38,7 +38,7 @@ func TestExampleParses(t *testing.T) {
 	if !repo.Worktree {
 		t.Error("the example repository is not marked for worktrees")
 	}
-	if len(repo.Copy) == 0 || len(repo.PreRemove) == 0 || len(repo.Panes.Work) != 3 || len(repo.Panes.For("review")) == 0 {
+	if len(repo.Copy) == 0 || len(repo.PreRemove) == 0 || len(repo.Panes.Work) != 3 || len(cfg.PanesFor("owner/name", "review")) != 2 {
 		t.Errorf("repo section incomplete: %+v", repo)
 	}
 	if strings.HasPrefix(cfg.Roots[0], "~") {
@@ -77,16 +77,40 @@ func TestEmptyFileGivesDefaults(t *testing.T) {
 	}
 }
 
-func TestLayoutsFor(t *testing.T) {
-	work := []Pane{{Command: "<agent>"}}
-	review := []Pane{{Command: "puffin read"}, {Command: "<agent>"}}
-	if got := (Layouts{Work: work}).For("review"); len(got) != 1 {
-		t.Errorf("review with no layout of its own = %+v, want work's", got)
+func TestPanesFor(t *testing.T) {
+	pane := func(command string) []Pane { return []Pane{{Command: command}} }
+	cfg := Config{
+		Panes: Layouts{Work: pane("default work"), Review: pane("default review")},
+		Repo: map[string]Repo{
+			"o/both":  {Panes: Layouts{Work: pane("own work"), Review: pane("own review")}},
+			"o/work":  {Panes: Layouts{Work: pane("own work")}},
+			"o/plain": {},
+		},
 	}
-	if got := (Layouts{Work: work, Review: review}).For("review"); len(got) != 2 {
-		t.Errorf("review = %+v", got)
+	for _, c := range []struct{ repo, flow, want string }{
+		{"o/both", "work", "own work"},
+		{"o/both", "review", "own review"},
+		{"o/work", "work", "own work"},
+		{"o/work", "review", "default review"}, // its own work layout is not a review's
+		{"o/plain", "work", "default work"},
+		{"o/plain", "review", "default review"},
+		{"o/unlisted", "work", "default work"},
+		{"", "work", "default work"},
+	} {
+		if got := cfg.PanesFor(c.repo, c.flow); len(got) != 1 || got[0].Command != c.want {
+			t.Errorf("%s %s: %+v, want %s", c.repo, c.flow, got, c.want)
+		}
 	}
-	if got := (Layouts{Work: work, Review: review}).For("work"); len(got) != 1 {
-		t.Errorf("work = %+v", got)
+
+	// With no review layout anywhere, a review is laid out as work is.
+	cfg.Panes.Review = nil
+	if got := cfg.PanesFor("o/work", "review"); got[0].Command != "own work" {
+		t.Errorf("a review with no layout: %+v", got)
+	}
+	if got := cfg.PanesFor("o/plain", "review"); got[0].Command != "default work" {
+		t.Errorf("a review with only a default work layout: %+v", got)
+	}
+	if got := (Config{}).PanesFor("o/plain", "work"); got != nil {
+		t.Errorf("no layout at all: %+v", got)
 	}
 }

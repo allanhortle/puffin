@@ -219,8 +219,18 @@ every setting.
 - Each entry under `repos` says whether the repository uses worktrees, and
   what a new worktree needs: files to `copy`, commands to run for `setup` and
   `pre_remove`, and the `panes` to lay out.
-- `panes` are set per type of task, `work` and `review`, so a review can open
-  on `puffin read`. A type you leave out uses the `work` layout.
+- `panes` lay out a window per type of task, `work` and `review`, so a review
+  can open on `puffin read`. A top-level `panes` is the default for every
+  repository, and a repository's own `panes` come before it. puffin looks for
+  a layout in this order:
+  1. the repository's layout for that type of task
+  2. the default layout for that type
+  3. the repository's `work` layout
+  4. the default `work` layout
+  5. a single agent pane
+
+  A repository worked on in place is laid out the same way. A directory that
+  is not a repository gets a single agent.
 - `read: hide:` is a list of regular expressions. Whatever they match is cut
   from descriptions and comments before `puffin read` and `puffin comments`
   draw them. It has no default. The example hides Cursor's summary block and
