@@ -155,3 +155,33 @@ func TestSummaryOfATaskWithNothingOpen(t *testing.T) {
 		}
 	}
 }
+
+func TestSnooze(t *testing.T) {
+	asked := store.Task{State: store.TaskOpen, Changes: []store.TaskChange{
+		{Repo: "o/r", Head: "a", Number: 1, State: "OPEN", Status: pr.ReviewUpdated, HeadSHA: "one"}}}
+	if Rank(asked) != Mine {
+		t.Fatalf("an updated review ranks %d before it is snoozed", Rank(asked))
+	}
+	asked.Snooze = Looks(asked)
+	if Rank(asked) != Asleep {
+		t.Errorf("snoozed, it ranks %d", Rank(asked))
+	}
+	for name, move := range map[string]func(*store.Task){
+		"another push":    func(t *store.Task) { t.Changes[0].HeadSHA = "two" },
+		"a new status":    func(t *store.Task) { t.Changes[0].Status = pr.ReviewRequested },
+		"a new thread":    func(t *store.Task) { t.Changes[0].Unresolved = 1 },
+		"its agent stops": func(t *store.Task) { t.Agent = AgentWaiting },
+	} {
+		moved := asked
+		moved.Changes = append([]store.TaskChange(nil), asked.Changes...)
+		move(&moved)
+		if Rank(moved) != Mine {
+			t.Errorf("%s left it asleep, ranked %d", name, Rank(moved))
+		}
+	}
+	asked.Changes[0].State, asked.Changes[0].Status = "MERGED", pr.Merged
+	asked.State = store.TaskDone
+	if Rank(asked) != Finished {
+		t.Errorf("finished while snoozed, it ranks %d", Rank(asked))
+	}
+}

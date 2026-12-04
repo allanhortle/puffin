@@ -44,6 +44,8 @@ type TaskChange struct {
 	IsDraft    bool `json:"is_draft,omitempty"`
 	// Whose pull request it is, when it is somebody else's that I review.
 	Author string `json:"author,omitempty"`
+	// The commit it is on, once it has a pull request.
+	HeadSHA string `json:"head_sha,omitempty"`
 }
 
 type Task struct {
@@ -58,6 +60,9 @@ type Task struct {
 	LinearID  string `json:"linear_id,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	CreatedAt string `json:"created_at"`
+	// What the task looked like when it was snoozed, or empty. It is only
+	// still snoozed while it looks the same.
+	Snooze string `json:"snooze,omitempty"`
 	// What the task's agents are doing, the most pressing of them: waiting,
 	// working or done. Read from tmux when the task is listed, never stored.
 	Agent     string       `json:"agent,omitempty"`
@@ -150,6 +155,12 @@ func (s *Store) Tasks(ctx context.Context) ([]Task, error) {
 	return s.tasks(ctx, `swept_at IS NULL`)
 }
 
+// SetSnooze snoozes a task as it looks now, or with nothing wakes it.
+func (s *Store) SetSnooze(ctx context.Context, id int64, looks string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE task SET snoozed = ? WHERE id = ?`, null(looks), id)
+	return err
+}
+
 // SweptTask is the task last swept away under that slug.
 func (s *Store) SweptTask(ctx context.Context, slug string) (Task, error) {
 	tasks, err := s.tasks(ctx,
@@ -165,7 +176,8 @@ func (s *Store) SweptTask(ctx context.Context, slug string) (Task, error) {
 
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT id, slug, dir, title, flow, state, coalesce(linear_id, ''), prompt, created_at, in_place
+		SELECT id, slug, dir, title, flow, state, coalesce(linear_id, ''), prompt, created_at, in_place,
+		       coalesce(snoozed, '')
 		FROM task WHERE `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
@@ -174,7 +186,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	for rows.Next() {
 		t := Task{Reads: []Repo{}, Worktrees: []Worktree{}, Changes: []TaskChange{}}
 		if err := rows.Scan(&t.ID, &t.Slug, &t.Dir, &t.Title, &t.Flow, &t.State,
-			&t.LinearID, &t.Prompt, &t.CreatedAt, &t.InPlace); err != nil {
+			&t.LinearID, &t.Prompt, &t.CreatedAt, &t.InPlace, &t.Snooze); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -222,7 +234,8 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	changes, err := s.DB.QueryContext(ctx, `
 		SELECT c.task_id, r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
 		       coalesce(json_extract(c.snapshot, '$.unresolved'), 0), c.is_draft,
-		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END
+		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END,
+		       coalesce(json_extract(c.snapshot, '$.head_sha'), '')
 		FROM change c JOIN repo r ON r.id = c.repo_id
 		WHERE c.task_id IS NOT NULL ORDER BY c.id`)
 	if err != nil {
@@ -233,7 +246,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		var task int64
 		var c TaskChange
 		if err := changes.Scan(&task, &c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
-			&c.Unresolved, &c.IsDraft, &c.Author); err != nil {
+			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA); err != nil {
 			return nil, err
 		}
 		if t := byID[task]; t != nil {

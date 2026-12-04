@@ -185,6 +185,7 @@ approval.
 | `puffin close [NAME]`      | Removes a task's worktrees, session and directory. A worktree with uncommitted work stops it unless you pass `--force`.         |
 | `puffin sweep`             | Closes every task whose pull requests have all merged or closed.                                                                |
 | `puffin reopen [NAME]`     | Keeps a task open after its pull requests have merged, because there is more to do. A swept task comes back with its worktrees. |
+| `puffin snooze [NAME]`     | Puts a task at the bottom of the list, greyed, until something about it moves: a status, a thread, a push, or its agent. `--off` wakes it now. In the picker, ctrl-x snoozes or wakes the row. |
 
 `puffin help` lists every command.
 

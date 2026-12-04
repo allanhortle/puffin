@@ -52,7 +52,8 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
       -e, --edit           write the prompt in $EDITOR
   puffin pick              one list of your tasks and the reviews asked of you, whatever
                            waits on you first. enter goes to it, starting a review if it is
-                           one; ctrl-o opens the pull request; ctrl-r refetches; ctrl-s sweeps
+                           one; ctrl-o opens the pull request; ctrl-r refetches; ctrl-s sweeps;
+                           ctrl-x snoozes the task, or wakes it
   puffin pr N              make, or return to, the task for a pull request: a worktree on its
                            branch. one of yours to carry on with, or one to review, with an
                            agent started on the review. OWNER/REPO#N if N alone is ambiguous
@@ -68,6 +69,9 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
                            branches keep theirs
   puffin close [NAME]      remove a task's worktrees, session and directory
       --force              even if a worktree has uncommitted work
+  puffin snooze [NAME]     put a task at the bottom of the list until something about it
+                           moves: a status, a thread, a push, or its agent
+      --off                wake it now
   puffin sweep             close every task whose pull requests have all merged or closed
   puffin reopen [NAME]     there is more to do on a task whose pull requests have all
                            merged: keep it open until a new one opens. A swept task comes
@@ -169,6 +173,8 @@ func main() {
 		err = closeTask(args)
 	case "reopen":
 		err = reopen(arg)
+	case "snooze":
+		err = snooze(args)
 	case "agent":
 		agent(arg) // never an error: it runs inside the agent's own hooks
 	case "here":
@@ -1141,6 +1147,10 @@ func pickLine(t store.Task) string {
 	}
 	// Three columns of fixed width, so every row's name starts in the same
 	// place: the word, its unresolved threads, the rest of its stack.
+	// A snoozed task keeps its word and loses its colour.
+	if task.Snoozed(t) {
+		colour = "colour242"
+	}
 	letters := paint(colour, fmt.Sprintf("%-*s", wordWidth, word)) + " " +
 		paint("red", fmt.Sprintf("%-2s", threads)) + " " + paint("colour242", fmt.Sprintf("%-3s", more))
 	shown := lettersWidth
@@ -1251,7 +1261,9 @@ func pick(args []string) error {
 		"--bind", "ctrl-r:reload(" + q(self) + " refresh >/dev/null 2>&1; " + q(self) + " pick --list)",
 		// What the sweep closed, and what it kept and why, becomes the header:
 		// a sweep that silently did nothing would look like a key that failed.
-		"--bind", "ctrl-s:transform-header(" + q(self) + " sweep 2>&1)+reload(" + q(self) + " pick --list)"}
+		"--bind", "ctrl-s:transform-header(" + q(self) + " sweep 2>&1)+reload(" + q(self) + " pick --list)",
+		// {1} is the hidden first field, which says what the row is.
+		"--bind", "ctrl-x:execute-silent(" + q(self) + " snooze --toggle --row {1})+reload(" + q(self) + " pick --list)"}
 	if len(lines) == 0 {
 		fzf = append(fzf, "--header", "nothing open. start with: puffin new [--attach REPO] what it is for")
 	}
@@ -1505,6 +1517,58 @@ func rename(args []string) error {
 		return err
 	}
 	fmt.Println(t.Slug)
+	return nil
+}
+
+// snooze puts a task to the bottom of the list. It stays there until
+// something about it moves: a status, a thread, a push, or its agent.
+func snooze(args []string) error {
+	flags, rest, err := parse(args, "--row")
+	if err != nil {
+		return err
+	}
+	slug := ""
+	if len(rest) > 0 {
+		slug = rest[0]
+	}
+	// The picker hands over the row the pointer is on, which is a task or a
+	// review nobody has started. Only a task can be snoozed.
+	if row, picked := flags["--row"]; picked {
+		kind, name, _ := strings.Cut(last(row), " ")
+		if kind != taskRow || name == "" {
+			return nil
+		}
+		slug = name
+	}
+	if slug == "" {
+		if slug, err = currentTask(); err != nil {
+			return errors.New("snooze needs a task, unless you are in its session")
+		}
+	}
+	_, wake := flags["--off"]
+	ctx, cancel := timeout(clientTimeout)
+	defer cancel()
+	c := daemonClient()
+	if _, toggle := flags["--toggle"]; toggle {
+		all, err := c.Tasks(ctx)
+		if err != nil {
+			return err
+		}
+		for _, t := range all {
+			wake = wake || (t.Slug == slug && task.Snoozed(t))
+		}
+	}
+	if _, err := c.Snooze(ctx, slug, wake); err != nil {
+		return err
+	}
+	if _, picked := flags["--row"]; picked {
+		return nil
+	}
+	if wake {
+		fmt.Println("woke", slug)
+	} else {
+		fmt.Println("snoozed", slug, "until something about it moves")
+	}
 	return nil
 }
 

@@ -162,6 +162,17 @@ func (c *Client) Reopen(ctx context.Context, task string) (store.Task, error) {
 	return t, c.send(ctx, api.ReopenPath+"?"+url.Values{"task": {task}}.Encode(), nil, &t)
 }
 
+// Snooze puts a task to the bottom of the list until something about it
+// moves, or with wake brings it back now.
+func (c *Client) Snooze(ctx context.Context, task string, wake bool) (store.Task, error) {
+	var t store.Task
+	q := url.Values{"task": {task}}
+	if wake {
+		q.Set("wake", "1")
+	}
+	return t, c.call(ctx, http.MethodPost, api.SnoozePath+"?"+q.Encode(), &t)
+}
+
 func (c *Client) Sweep(ctx context.Context) (api.Swept, error) {
 	var swept api.Swept
 	return swept, c.send(ctx, api.SweepPath, nil, &swept)
