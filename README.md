@@ -78,7 +78,8 @@ The status words:
 |                 | `failing`          | A check failed.                                 |
 |                 | `conflict`         | It conflicts with its base.                     |
 |                 | `review`           | A review is asked of you.                       |
-|                 | `changes`          | A reviewer requested changes.                   |
+|                 | `changes`          | A reviewer requested changes, and has not been asked to look again. |
+|                 | `commented`        | A reviewer only commented on the commit it is on now, and is not asked again. |
 | Someone else's  | `review`           | A review is asked of you.                       |
 |                 | `waiting`          | Out with a reviewer.                            |
 |                 | `updated`          | The author pushed since you reviewed.           |
@@ -90,7 +91,7 @@ The status words:
 
 A row is waiting on you in three cases:
 
-- Its bottom pull request is failing, conflicted, blocked on you, or has changes requested.
+- Its bottom pull request is failing, conflicted, blocked on you, has changes requested, or has a reviewer's comments to answer.
 - A review is asked of you and no agent is working on it.
 - Its agent is asking you something.
 

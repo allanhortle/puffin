@@ -25,10 +25,13 @@ const (
 	Failing          = "FAILING"
 	Conflict         = "CONFLICT"
 	ChangesRequested = "CHANGES_REQUESTED"
-	Queued           = "QUEUED"
-	Merged           = "MERGED"
-	Closed           = "CLOSED"
-	Unknown          = "UNKNOWN"
+	// A reviewer has had their say without giving a verdict, and is not
+	// being asked again. GitHub goes on calling that waiting for review.
+	Commented = "COMMENTED"
+	Queued    = "QUEUED"
+	Merged    = "MERGED"
+	Closed    = "CLOSED"
+	Unknown   = "UNKNOWN"
 
 	// What a pull request I am reviewing can be in: asking for my review,
 	// reviewed and back with its author, or changed by its author since I
@@ -59,6 +62,7 @@ var labels = map[string]Label{
 	Failing:          {"failing", "F", "red"},
 	Conflict:         {"conflict", "C", "red"},
 	ChangesRequested: {"changes", "R", "red"},
+	Commented:        {"commented", "R", "red"},
 	Queued:           {"queued", "Q", "yellow"},
 	Merged:           {"merged", "M", "magenta"},
 	Closed:           {"closed", "X", "colour242"},
@@ -108,7 +112,14 @@ type PR struct {
 	IsInMergeQueue   bool   `json:"is_in_merge_queue"`
 	QueuePosition    *int   `json:"queue_position"`
 	Unresolved       int    `json:"unresolved"`
-	Checks           Checks `json:"checks"`
+	// The people whose last review was comments alone, or an approval since
+	// dismissed, who have seen the commit it is on now and are not being
+	// asked for another.
+	Commented []string `json:"commented,omitempty"`
+	// Everyone who requested changes has been asked to look again, so the
+	// changes GitHub still says are requested are theirs to withdraw.
+	Reasked bool   `json:"reasked,omitempty"`
+	Checks  Checks `json:"checks"`
 
 	// The commit my last review was submitted on, for a pull request I am
 	// reviewing.
@@ -129,8 +140,12 @@ func (p PR) Label() Label {
 }
 
 // Busy means a machine is working on it, so its state will move soon without
-// any notification arriving to say so.
-func (p PR) Busy() bool { return p.Checks.Pending > 0 || p.IsInMergeQueue }
+// any notification arriving to say so. GitHub working out whether it can
+// merge is one such machine: until it has, the status shown is the last one
+// known, and a conflict the base branch has just made is not showing.
+func (p PR) Busy() bool {
+	return p.Checks.Pending > 0 || p.IsInMergeQueue || p.MergeStateStatus == "UNKNOWN"
+}
 
 func base(n github.Node) PR {
 	p := PR{
@@ -171,9 +186,87 @@ func Authored(n github.Node) PR {
 			}
 		}
 	}
+	asked := map[string]bool{}
+	if n.ReviewRequests != nil {
+		for _, r := range n.ReviewRequests.Nodes {
+			if r.RequestedReviewer != nil {
+				asked[r.RequestedReviewer.Login] = true
+			}
+		}
+	}
+	p.Commented = commented(n, asked)
+	p.Reasked = reasked(n, asked)
 	p.Checks = summariseChecks(n)
 	p.Status = deriveStatus(p)
 	return p
+}
+
+// commented is the people who have reviewed without leaving a verdict that
+// stands, and whose move that still is. Their move is made and the next is
+// mine: answer them, push, or ask for another look. Any of those hands it
+// back, so one counts only while the pull request is on the commit they
+// reviewed and nobody has asked them again. A bot's review is left out, since
+// it says what it has to in threads, and so is my own, which GitHub makes of
+// every reply I write.
+func commented(n github.Node, asked map[string]bool) []string {
+	if n.LatestReviews == nil {
+		return nil
+	}
+	var who []string
+	for _, r := range n.LatestReviews.Nodes {
+		a := r.Author
+		if a == nil || a.Typename != "User" || asked[a.Login] || (n.Author != nil && a.Login == n.Author.Login) {
+			continue
+		}
+		if r.Commit != nil && r.Commit.Oid != n.HeadRefOid {
+			continue
+		}
+		if r.State == "COMMENTED" || r.State == "DISMISSED" {
+			who = append(who, a.Login)
+		}
+	}
+	return who
+}
+
+// reasked says whether everyone whose request for changes still stands has
+// been asked to review again. GitHub goes on saying changes are requested
+// until they answer, but the move is theirs.
+func reasked(n github.Node, asked map[string]bool) bool {
+	if n.LatestOpinionatedReviews == nil {
+		return false
+	}
+	wanting := 0
+	for _, r := range n.LatestOpinionatedReviews.Nodes {
+		if r.State != "CHANGES_REQUESTED" {
+			continue
+		}
+		if r.Author == nil || !asked[r.Author.Login] {
+			return false
+		}
+		wanting++
+	}
+	return wanting > 0
+}
+
+// KeepKnown gives each pull request in fresh whose status GitHub could not
+// say the status it had before. GitHub forgets whether anything can merge
+// each time the base branch moves and answers UNKNOWN until it has worked it
+// out again, which says nothing about the pull request: what was true a
+// minute ago is the better guess, and the next fetch has the answer.
+func KeepKnown(fresh, before []PR) {
+	type key struct {
+		repo   string
+		number int
+	}
+	was := map[key]string{}
+	for _, p := range before {
+		was[key{p.Repo, p.Number}] = p.Status
+	}
+	for i, p := range fresh {
+		if old := was[key{p.Repo, p.Number}]; p.Status == Unknown && old != "" {
+			fresh[i].Status = old
+		}
+	}
 }
 
 // ToReview normalises a pull request that is asking for my review. Whose move
@@ -192,6 +285,11 @@ func ToReview(n github.Node) PR {
 // reviewed is the only sign that it wants another look. A restack moves it
 // too, so this can say "new" when nothing of substance changed; that is the
 // cheap side to be wrong on.
+//
+// That holds after I requested changes too. A push may be the work still
+// under way and not the end of it, but nothing on GitHub tells the two
+// apart, and an author who forgets to ask again is the costlier to miss. One
+// not worth looking at yet can be snoozed.
 func Watched(n github.Node, requested bool) PR {
 	p := base(n)
 	if n.Reviews != nil && len(n.Reviews.Nodes) > 0 && n.Reviews.Nodes[0].Commit != nil {
@@ -403,7 +501,7 @@ func deriveStatus(p PR) string {
 		return Failing
 	case p.Mergeable == "CONFLICTING" || p.MergeStateStatus == "DIRTY":
 		return Conflict
-	case p.ReviewDecision == "CHANGES_REQUESTED":
+	case p.ReviewDecision == "CHANGES_REQUESTED" && !p.Reasked:
 		return ChangesRequested
 	// Ahead of BUILDING deliberately. A build clears itself and this does
 	// not, so the thing worth showing while both are outstanding is the one
@@ -412,6 +510,10 @@ func deriveStatus(p PR) string {
 		return WaitingMe
 	case p.Checks.Pending > 0:
 		return Building
+	// Not on a draft, where nobody is asked for a review to begin with, and
+	// not once it is approved: whoever only commented was then outvoted.
+	case len(p.Commented) > 0 && !p.IsDraft && p.ReviewDecision != "APPROVED":
+		return Commented
 	}
 
 	switch p.MergeStateStatus {
@@ -423,7 +525,7 @@ func deriveStatus(p PR) string {
 		if p.IsDraft {
 			return Ready // blocked by its own draftness, not by anyone
 		}
-		if p.ReviewDecision == "REVIEW_REQUIRED" {
+		if p.ReviewDecision == "REVIEW_REQUIRED" || p.Reasked {
 			return WaitingReview
 		}
 		return WaitingMe

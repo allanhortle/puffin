@@ -1,6 +1,8 @@
 package pr
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -32,6 +34,26 @@ func run(name, conclusion string, workflow, runID int64) github.Context {
 func status(context, state, description string) github.Context {
 	return github.Context{Context: context, State: state, Description: description,
 		CreatedAt: ptr(time.Unix(1, 0))}
+}
+
+// reviewed makes a pull request by "me" carry one reviewer's last review,
+// made on the commit it is on now, and a request for another from asked,
+// when that is not empty.
+func reviewed(state, kind, login, asked string) func(*github.Node) {
+	return func(n *github.Node) {
+		n.Author, n.HeadRefOid = &github.Actor{Login: "me"}, "head"
+		review := fmt.Sprintf(`{"state": %q, "commit": {"oid": "head"}, "author": {"__typename": %q, "login": %q}}`, state, kind, login)
+		load := fmt.Sprintf(`{"latestReviews": {"nodes": [%s]}, "latestOpinionatedReviews": {"nodes": [%s]}}`, review, review)
+		if asked != "" {
+			load = fmt.Sprintf(`{"reviewRequests": {"nodes": [{"requestedReviewer": {"login": %q}}]}, %s`, asked, load[1:])
+		}
+		if err := json.Unmarshal([]byte(load), n); err != nil {
+			panic(err)
+		}
+		if state == "CHANGES_REQUESTED" {
+			n.ReviewDecision = state
+		}
+	}
 }
 
 func node(mergeState string, contexts ...github.Context) github.Node {
@@ -92,6 +114,25 @@ func TestStatus(t *testing.T) {
 		{name: "conflict", node: node("DIRTY"), want: Conflict},
 		{name: "changes requested", node: node("BLOCKED"),
 			edit: func(n *github.Node) { n.ReviewDecision = "CHANGES_REQUESTED" }, want: ChangesRequested},
+		{name: "a reviewer who only commented hands it back", node: node("BLOCKED"),
+			edit: reviewed("COMMENTED", "User", "sam", ""), want: Commented},
+		{name: "a dismissed approval hands it back", node: node("BLOCKED"),
+			edit: reviewed("DISMISSED", "User", "sam", ""), want: Commented},
+		{name: "asked again, it is theirs", node: node("BLOCKED"),
+			edit: reviewed("COMMENTED", "User", "sam", "sam"), want: WaitingReview},
+		{name: "a bot's comments are not a review", node: node("BLOCKED"),
+			edit: reviewed("COMMENTED", "Bot", "cursor", ""), want: WaitingReview},
+		{name: "my own replies are not a review", node: node("BLOCKED"),
+			edit: reviewed("COMMENTED", "User", "me", ""), want: WaitingReview},
+		{name: "a push since the comments hands it back to them", node: node("BLOCKED"),
+			edit: func(n *github.Node) { reviewed("COMMENTED", "User", "sam", "")(n); n.HeadRefOid = "newer" },
+			want: WaitingReview},
+		{name: "changes requested by someone not asked again", node: node("BLOCKED"),
+			edit: reviewed("CHANGES_REQUESTED", "User", "sam", "alex"), want: ChangesRequested},
+		{name: "whoever requested changes, asked again, has the move", node: node("BLOCKED"),
+			edit: reviewed("CHANGES_REQUESTED", "User", "sam", "sam"), want: WaitingReview},
+		{name: "a build outranks a comment", node: node("BLOCKED", run("test", "", 1, 10)),
+			edit: reviewed("COMMENTED", "User", "sam", ""), want: Building},
 		{name: "a failure outranks a conflict", node: node("DIRTY", run("test", "FAILURE", 1, 10)), want: Failing},
 		{name: "queued outranks everything open", node: node("BLOCKED", run("test", "FAILURE", 1, 10)),
 			edit: func(n *github.Node) { n.IsInMergeQueue = true }, want: Queued},
@@ -188,23 +229,30 @@ func TestStackSurvivesACycle(t *testing.T) {
 	}
 }
 
+func TestKeepKnown(t *testing.T) {
+	before := []PR{{Repo: "o/r", Number: 1, Status: WaitingReview}, {Repo: "o/r", Number: 2, Status: Unknown}}
+	fresh := []PR{
+		{Repo: "o/r", Number: 1, Status: Unknown},
+		{Repo: "o/r", Number: 2, Status: Unknown},
+		{Repo: "o/r", Number: 3, Status: Unknown},
+		{Repo: "o/q", Number: 1, Status: Unknown},
+	}
+	KeepKnown(fresh, before)
+	want := []string{WaitingReview, Unknown, Unknown, Unknown}
+	for i, p := range fresh {
+		if p.Status != want[i] {
+			t.Errorf("%s#%d: %s, want %s", p.Repo, p.Number, p.Status, want[i])
+		}
+	}
+}
+
 func TestWatched(t *testing.T) {
 	reviewedAt := func(oid string) func(*github.Node) {
 		return func(n *github.Node) {
-			n.Reviews = &struct {
-				Nodes []struct {
-					Commit *struct {
-						Oid string `json:"oid"`
-					} `json:"commit"`
-				} `json:"nodes"`
-			}{Nodes: make([]struct {
-				Commit *struct {
-					Oid string `json:"oid"`
-				} `json:"commit"`
-			}, 1)}
-			n.Reviews.Nodes[0].Commit = &struct {
-				Oid string `json:"oid"`
-			}{Oid: oid}
+			load := fmt.Sprintf(`{"reviews": {"nodes": [{"commit": {"oid": %q}}]}}`, oid)
+			if err := json.Unmarshal([]byte(load), n); err != nil {
+				panic(err)
+			}
 		}
 	}
 	for name, c := range map[string]struct {
