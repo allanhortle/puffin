@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/allanhortle/puffin/internal/api"
 	"github.com/allanhortle/puffin/internal/store"
@@ -96,6 +97,14 @@ func (c *Client) Repos(ctx context.Context, scan bool) ([]store.Repo, error) {
 func (c *Client) Tasks(ctx context.Context) ([]store.Task, error) {
 	var tasks []store.Task
 	return tasks, c.call(ctx, http.MethodGet, api.TasksPath, &tasks)
+}
+
+// TasksSince is every task something has happened to since then, finished
+// and swept ones among them.
+func (c *Client) TasksSince(ctx context.Context, since time.Time) ([]store.Task, error) {
+	var tasks []store.Task
+	q := url.Values{"since": {since.UTC().Format(time.RFC3339)}}
+	return tasks, c.call(ctx, http.MethodGet, api.TasksPath+"?"+q.Encode(), &tasks)
 }
 
 func (c *Client) NewTask(ctx context.Context, req api.NewTask) (store.Task, error) {

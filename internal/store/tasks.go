@@ -155,6 +155,57 @@ func (s *Store) Tasks(ctx context.Context) ([]Task, error) {
 	return s.tasks(ctx, `swept_at IS NULL`)
 }
 
+// TasksSince is every task something has happened to since then, swept or
+// not, oldest first: one made or closed, or one whose pull requests changed
+// status, which is what a push, a review or a merge each does.
+//
+// A swept task no longer owns its pull requests, so they are found through
+// the log, which goes on saying whose each status change was.
+func (s *Store) TasksSince(ctx context.Context, since time.Time) ([]Task, error) {
+	at := stamp(since)
+	tasks, err := s.tasks(ctx, `created_at >= ? OR closed_at >= ?
+		OR id IN (SELECT task_id FROM event WHERE at >= ? AND task_id IS NOT NULL)`, at, at, at)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tasks {
+		if len(tasks[i].Changes) > 0 {
+			continue
+		}
+		if tasks[i].Changes, err = s.loggedChanges(ctx, tasks[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return tasks, nil
+}
+
+// loggedChanges is the pull requests the log has a task changing the status
+// of, as they are now.
+func (s *Store) loggedChanges(ctx context.Context, task int64) ([]TaskChange, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
+		       coalesce(json_extract(c.snapshot, '$.unresolved'), 0), c.is_draft,
+		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END,
+		       coalesce(json_extract(c.snapshot, '$.head_sha'), '')
+		FROM change c JOIN repo r ON r.id = c.repo_id
+		WHERE c.id IN (SELECT change_id FROM event WHERE task_id = ? AND change_id IS NOT NULL)
+		ORDER BY c.id`, task)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	changes := []TaskChange{}
+	for rows.Next() {
+		var c TaskChange
+		if err := rows.Scan(&c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
+			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA); err != nil {
+			return nil, err
+		}
+		changes = append(changes, c)
+	}
+	return changes, rows.Err()
+}
+
 // SetSnooze snoozes a task as it looks now, or with nothing wakes it.
 func (s *Store) SetSnooze(ctx context.Context, id int64, looks string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE task SET snoozed = ? WHERE id = ?`, null(looks), id)

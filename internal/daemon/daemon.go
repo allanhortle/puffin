@@ -339,7 +339,18 @@ func (d *daemon) sync(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *daemon) listTasks(w http.ResponseWriter, r *http.Request) {
-	tasks, err := d.tasks.Tasks(r.Context())
+	var tasks []store.Task
+	var err error
+	if since := r.URL.Query().Get("since"); since != "" {
+		var from time.Time
+		if from, err = time.Parse(time.RFC3339, since); err != nil {
+			reply(w, http.StatusBadRequest, api.Error{Error: "since: " + err.Error()})
+			return
+		}
+		tasks, err = d.tasks.TasksSince(r.Context(), from)
+	} else {
+		tasks, err = d.tasks.Tasks(r.Context())
+	}
 	if tasks == nil {
 		tasks = []store.Task{}
 	}

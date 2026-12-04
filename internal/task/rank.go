@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
@@ -315,12 +316,30 @@ func (m *Manager) Tasks(ctx context.Context) ([]store.Task, error) {
 	if err != nil {
 		return nil, err
 	}
+	return m.withAgents(ctx, tasks), nil
+}
+
+// TasksSince is every task something has happened to since then, finished
+// and swept ones among them.
+func (m *Manager) TasksSince(ctx context.Context, since time.Time) ([]store.Task, error) {
+	tasks, err := m.store.TasksSince(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	return m.withAgents(ctx, tasks), nil
+}
+
+// withAgents says what each open task's agents are doing. A finished task
+// has none, and its name may since have gone to another.
+func (m *Manager) withAgents(ctx context.Context, tasks []store.Task) []store.Task {
 	agents, err := m.tmux.Agents(ctx)
 	if err != nil {
-		return tasks, nil // the list is still worth having without them
+		return tasks // the list is still worth having without them
 	}
 	for i := range tasks {
-		tasks[i].Agent = Foremost(agents[tasks[i].Slug])
+		if tasks[i].State == store.TaskOpen {
+			tasks[i].Agent = Foremost(agents[tasks[i].Slug])
+		}
 	}
-	return tasks, nil
+	return tasks
 }
