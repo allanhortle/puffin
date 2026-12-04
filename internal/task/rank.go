@@ -9,7 +9,7 @@ import (
 )
 
 // Whose move a task is, most pressing first. It is the order of the picker,
-// and Mine is what the status bar counts.
+// and Mine is what the picker marks.
 const (
 	Mine     = iota // something of mine is red: failing, conflicted, sent back, or waiting on me
 	Ready           // a pull request could merge
@@ -280,47 +280,4 @@ func (m *Manager) Tasks(ctx context.Context) ([]store.Task, error) {
 		tasks[i].Agent = Foremost(agents[tasks[i].Slug])
 	}
 	return tasks, nil
-}
-
-// Attention is how many things are waiting on me: tasks, and requests for my
-// review that have no task yet. It is the number of marked rows in the list.
-func (m *Manager) Attention(ctx context.Context) (int, error) {
-	tasks, err := m.Tasks(ctx)
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, t := range tasks {
-		if Rank(t) == Mine {
-			n++
-		}
-	}
-	asking, err := m.store.Changes(ctx, store.RoleReviewer)
-	if err != nil {
-		return n, err
-	}
-	tasked := map[string]bool{}
-	for _, t := range tasks {
-		for _, c := range t.Changes {
-			tasked[c.Repo+"#"+strconv.Itoa(c.Number)] = true
-		}
-	}
-	for _, p := range asking {
-		if p.Status == pr.ReviewRequested && !tasked[p.Repo+"#"+strconv.Itoa(p.Number)] {
-			n++
-		}
-	}
-	return n, nil
-}
-
-// ShowAttention recounts and updates the status bar now.
-func (m *Manager) ShowAttention(ctx context.Context) error {
-	if err := m.SyncStatus(ctx); err != nil {
-		return err
-	}
-	n, err := m.Attention(ctx)
-	if err != nil {
-		return err
-	}
-	return m.tmux.SetAttention(ctx, n)
 }

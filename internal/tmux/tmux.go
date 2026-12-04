@@ -24,14 +24,6 @@ import (
 const (
 	LetterOption = "@pr"
 	NumberOption = "@prnum"
-	// How many pull requests are waiting on my review. Server-scoped, because
-	// unlike the letter it belongs to no one window. A bare number with no
-	// styling: a letter's colour is data, whereas this is always the same
-	// colour, which makes it the config's business.
-	ReviewOption = "@prreview"
-	// How many tasks are waiting on me. Server-scoped and bare, like the
-	// review count.
-	AttentionOption = "@puffin_attention"
 	// Read, never written: `owner/repo#branch`, set on a window by hand to say
 	// which pull request it shows.
 	PinOption = "@prpin"
@@ -179,26 +171,24 @@ type Rendered struct {
 	Number int
 }
 
-// A count is shown only when there is something to count.
-func count(n int) string {
-	if n > 0 {
-		return strconv.Itoa(n)
-	}
-	return ""
-}
-
-// Push writes the two counts and a letter for every window in ids, clearing
-// the ones absent from rendered, in a single tmux invocation.
-func (c Client) Push(ctx context.Context, ids []string, rendered map[string]Rendered, reviews, attention int) error {
-	args := []string{"set", "-g", ReviewOption, count(reviews), ";", "set", "-g", AttentionOption, count(attention)}
+// Push writes a letter for every window in ids, clearing the ones absent from
+// rendered, in a single tmux invocation.
+func (c Client) Push(ctx context.Context, ids []string, rendered map[string]Rendered) error {
+	var args []string
 	for _, id := range ids {
+		if len(args) > 0 {
+			args = append(args, ";")
+		}
 		if r, ok := rendered[id]; ok {
-			args = append(args, ";", "set", "-w", "-t", id, LetterOption, r.Letter)
+			args = append(args, "set", "-w", "-t", id, LetterOption, r.Letter)
 			args = append(args, ";", "set", "-w", "-t", id, NumberOption, strconv.Itoa(r.Number))
 		} else {
-			args = append(args, ";", "set", "-uw", "-t", id, LetterOption)
+			args = append(args, "set", "-uw", "-t", id, LetterOption)
 			args = append(args, ";", "set", "-uw", "-t", id, NumberOption)
 		}
+	}
+	if len(args) == 0 {
+		return nil
 	}
 	if _, err := c.Run(ctx, args...); err != nil {
 		return err
@@ -209,13 +199,13 @@ func (c Client) Push(ctx context.Context, ids []string, rendered map[string]Rend
 	return nil
 }
 
-// Clear takes every letter and the review count off the bar.
+// Clear takes every letter off the bar.
 func (c Client) Clear(ctx context.Context) error {
 	ids, err := c.WindowIDs(ctx)
 	if err != nil {
 		return err
 	}
-	return c.Push(ctx, ids, nil, 0, 0)
+	return c.Push(ctx, ids, nil)
 }
 
 // Options that bind tmux to puffin's rows. Live tmux state is never stored:
@@ -404,14 +394,4 @@ func (c Client) Agents(ctx context.Context) (map[string][]string, error) {
 		}
 	}
 	return found, nil
-}
-
-// SetAttention shows how many tasks are waiting on me, without waiting for
-// the next poll.
-func (c Client) SetAttention(ctx context.Context, n int) error {
-	if _, err := c.Run(ctx, "set", "-g", AttentionOption, count(n)); err != nil {
-		return err
-	}
-	c.Run(ctx, "refresh-client", "-S")
-	return nil
 }

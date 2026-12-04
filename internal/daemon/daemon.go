@@ -93,8 +93,8 @@ func Run(ctx context.Context, opts Options) error {
 		defer polling.Done()
 		d.poller.run(ctx)
 	}()
-	// A stopped daemon takes its letters and its count down with it rather
-	// than leaving stale ones on the bar. Deferred, so it also runs when the
+	// A stopped daemon takes its letters down with it rather than leaving
+	// stale ones on the bar. Deferred, so it also runs when the
 	// server fails; and after the poller has finished, so nothing redraws
 	// them.
 	defer func() {
@@ -126,7 +126,7 @@ func Run(ctx context.Context, opts Options) error {
 	mux.HandleFunc("POST "+api.RenamePath, d.rename)
 	mux.HandleFunc("POST "+api.AdoptPath, d.adopt)
 	mux.HandleFunc("POST "+api.HerePath, d.here)
-	mux.HandleFunc("POST "+api.AttentionPath, d.attention)
+	mux.HandleFunc("POST "+api.SyncPath, d.sync)
 	mux.HandleFunc("POST "+api.NudgePath, d.nudge)
 	mux.HandleFunc("GET "+api.StatsPath, d.stats)
 	mux.HandleFunc("POST "+api.ReopenPath, d.reopen)
@@ -327,8 +327,8 @@ func (d *daemon) nudge(w http.ResponseWriter, _ *http.Request) {
 	reply(w, http.StatusAccepted, struct{}{})
 }
 
-func (d *daemon) attention(w http.ResponseWriter, r *http.Request) {
-	answer(w, struct{}{}, d.tasks.ShowAttention(r.Context()))
+func (d *daemon) sync(w http.ResponseWriter, r *http.Request) {
+	answer(w, struct{}{}, d.tasks.SyncStatus(r.Context()))
 }
 
 func (d *daemon) listTasks(w http.ResponseWriter, r *http.Request) {

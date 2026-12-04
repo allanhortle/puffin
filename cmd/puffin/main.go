@@ -103,7 +103,7 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
       -m, --message TEXT   what the review says
   puffin stats             what the last week came to: merged, red builds, reviews, tasks
       --days N             over the last N days; --json for the raw numbers
-  puffin open <target>     a pull request number, or "reviews", in the browser
+  puffin open <target>     a pull request number, in the browser
   puffin agent STATE       for an agent's hooks: say what the agent in this pane is doing.
                            working, waiting, done, or off
   puffin daemon            run the daemon in the foreground
@@ -119,14 +119,8 @@ const (
 	taskTimeout   = 16 * time.Minute
 	watchInterval = 2 * time.Second
 
-	// Where a click lands: the pull request itself for a letter, and the
-	// dashboard for the review count, which has no single pull request behind
-	// it.
+	// Where a click on a letter lands.
 	graphiteURL = "https://app.graphite.com"
-	// What the tmux config names the review count's click range, and so what
-	// arrives as the argument to `open` when it is clicked. A letter's range
-	// carries a number, so a word cannot collide with one.
-	reviewTarget = "reviews"
 )
 
 func main() {
@@ -598,8 +592,7 @@ func prs(asJSON bool) error {
 	return nil
 }
 
-// reviews is what the count on the status bar is counting, so that it has
-// something to act on rather than only nagging.
+// reviews is the pull requests waiting on my review.
 func reviews() error {
 	ctx, cancel := timeout(clientTimeout)
 	defer cancel()
@@ -633,19 +626,15 @@ func prURL(p pr.PR) string {
 // of the range under the pointer.
 func open(target string) error {
 	if target == "" {
-		return errors.New("open needs a pull request number, or \"reviews\"")
+		return errors.New("open needs a pull request number")
 	}
-	link := graphiteURL
-	if target != reviewTarget {
-		ctx, cancel := timeout(clientTimeout)
-		defer cancel()
-		found, err := daemonClient().PR(ctx, url.Values{"target": {target}})
-		if err != nil {
-			return err
-		}
-		link = prURL(found.PR)
+	ctx, cancel := timeout(clientTimeout)
+	defer cancel()
+	found, err := daemonClient().PR(ctx, url.Values{"target": {target}})
+	if err != nil {
+		return err
 	}
-	return exec.Command("open", link).Run()
+	return exec.Command("open", prURL(found.PR)).Run()
 }
 
 // here says which pull request to look for when nobody named one: the one
@@ -1168,8 +1157,7 @@ func pickLine(t store.Task) string {
 		paint("colour242", title)}, "\t")
 }
 
-// marker flags a row that is waiting on me. It is the same mark as the count
-// in the status bar, and the count is the number of rows that carry it.
+// marker flags a row that is waiting on me.
 func marker(mine bool) string {
 	if mine {
 		return paint("red", "▲") + " "
@@ -1399,13 +1387,12 @@ func agent(state string) {
 	}
 	ctx, cancel := timeout(2 * time.Second)
 	defer cancel()
-	// The daemon turns this into what the session shows beside its name, and
-	// recounts what is waiting on me.
+	// The daemon turns this into what the session shows beside its name.
 	if tm.SetAgent(ctx, pane, state) != nil {
 		return
 	}
 	c := daemonClient()
-	c.Recount(ctx)
+	c.Sync(ctx)
 	// What an agent does on GitHub reaches me through no notification: my own
 	// review, push or pull request is not news to GitHub. So look when a turn
 	// ends, and straight after a command that will have changed something.
