@@ -628,54 +628,51 @@ func (m *Manager) openSession(ctx context.Context, t store.Task, prompt string, 
 	if err != nil {
 		return err
 	}
-	return m.tmux.Type(ctx, pane, m.agent(t.Reads, file, resume))
+	agent := m.agent(t.Reads, file, resume)
+	// A repository worked on in place is laid out as its worktree would be.
+	// Its setup never runs: nothing here was made by puffin.
+	if t.InPlace {
+		if repo, ok := repoAt(ctx, t.Dir); ok {
+			if panes := m.cfg.PanesFor(repo, t.Flow); len(panes) > 0 {
+				return m.layout(ctx, pane, t.Dir, panes, agent, "")
+			}
+		}
+	}
+	return m.tmux.Type(ctx, pane, agent)
 }
 
-// openWindow makes the window for a worktree, laid out as its repository
-// asks. fresh says the worktree was only just made, so its setup still has to
-// run. resume has its agent carry on the conversation it had there.
-func (m *Manager) openWindow(ctx context.Context, t store.Task, w store.Worktree, fresh bool, prompt string, resume bool) error {
-	rc := m.cfg.Repo[w.Repo.Name]
-	panes := rc.Panes.For(t.Flow)
-	if len(panes) == 0 {
-		panes = []config.Pane{{Command: agentToken, Focus: true}}
+// repoAt is the repository a directory is the top of, as owner/name, which is
+// empty for one with no origin. A directory inside a repository, or in none,
+// is not one.
+func repoAt(ctx context.Context, dir string) (string, bool) {
+	info := git.Inspect(ctx, dir)
+	if info == nil {
+		return "", false
 	}
-	name := filepath.Base(w.Path)
-	file, err := m.savePrompt(t, name, prompt)
-	if err != nil {
-		return err
+	// git names the top by its real path, which a directory reached through
+	// a link is not spelt as.
+	if real, err := filepath.EvalSymlinks(dir); err != nil || real != info.Root {
+		return "", false
 	}
-	setup := ""
-	if fresh {
-		setup = strings.Join(rc.Setup, " && ")
-	}
+	return git.RepoName(ctx, info.CommonDir), true
+}
+
+// layout splits a window, starting from its first pane, into the panes asked
+// for, and starts each one's command.
+func (m *Manager) layout(ctx context.Context, pane, dir string, panes []config.Pane, agent, setup string) error {
 	placed := false
 	for _, p := range panes {
 		placed = placed || strings.Contains(p.Command, setupToken)
 	}
-
-	// The task's first window is what makes its session.
-	var window, pane string
-	if m.tmux.HasSession(ctx, t.Slug) {
-		window, pane, err = m.tmux.NewWindow(ctx, t.Slug, name, w.Path)
-	} else if pane, err = m.tmux.NewSession(ctx, t.Slug, name, w.Path); err == nil {
-		window = pane // a pane names its window well enough to set an option on it
-		err = m.bind(ctx, t)
-	}
-	if err != nil {
-		return err
-	}
-	if err := m.tmux.SetWindowOption(ctx, window, tmux.WorktreeOption, strconv.FormatInt(w.ID, 10)); err != nil {
-		return err
-	}
 	focus := ""
+	var err error
 	for i, p := range panes {
 		if i > 0 {
-			if pane, err = m.tmux.Split(ctx, pane, w.Path, p.Split == "horizontal"); err != nil {
+			if pane, err = m.tmux.Split(ctx, pane, dir, p.Split == "horizontal"); err != nil {
 				return err
 			}
 		}
-		command := strings.ReplaceAll(p.Command, agentToken, m.agent(nil, file, resume))
+		command := strings.ReplaceAll(p.Command, agentToken, agent)
 		command = strings.TrimSpace(strings.ReplaceAll(command, setupToken, setup))
 		if i == 0 && !placed && setup != "" {
 			command = strings.TrimSuffix(setup+" ; "+command, " ; ")
@@ -693,6 +690,41 @@ func (m *Manager) openWindow(ctx context.Context, t store.Task, w store.Worktree
 		return m.tmux.SelectPane(ctx, focus)
 	}
 	return nil
+}
+
+// openWindow makes the window for a worktree, laid out as its repository
+// asks. fresh says the worktree was only just made, so its setup still has to
+// run. resume has its agent carry on the conversation it had there.
+func (m *Manager) openWindow(ctx context.Context, t store.Task, w store.Worktree, fresh bool, prompt string, resume bool) error {
+	panes := m.cfg.PanesFor(w.Repo.Name, t.Flow)
+	if len(panes) == 0 {
+		panes = []config.Pane{{Command: agentToken, Focus: true}}
+	}
+	name := filepath.Base(w.Path)
+	file, err := m.savePrompt(t, name, prompt)
+	if err != nil {
+		return err
+	}
+	setup := ""
+	if fresh {
+		setup = strings.Join(m.cfg.Repo[w.Repo.Name].Setup, " && ")
+	}
+
+	// The task's first window is what makes its session.
+	var window, pane string
+	if m.tmux.HasSession(ctx, t.Slug) {
+		window, pane, err = m.tmux.NewWindow(ctx, t.Slug, name, w.Path)
+	} else if pane, err = m.tmux.NewSession(ctx, t.Slug, name, w.Path); err == nil {
+		window = pane // a pane names its window well enough to set an option on it
+		err = m.bind(ctx, t)
+	}
+	if err != nil {
+		return err
+	}
+	if err := m.tmux.SetWindowOption(ctx, window, tmux.WorktreeOption, strconv.FormatInt(w.ID, 10)); err != nil {
+		return err
+	}
+	return m.layout(ctx, pane, w.Path, panes, m.agent(nil, file, resume), setup)
 }
 
 // Ensure brings a task's session back if it has gone, as it will have after
