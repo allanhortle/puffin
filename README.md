@@ -158,6 +158,16 @@ Notes you write in hunk (press `c`) are offered as comments on your pending
 review when hunk closes. A pending review is a draft that only you can see
 until you submit it.
 
+The open threads on the pull request are shown on their lines, each headed
+with who said it and with the replies under it. `--resolved` shows the
+resolved ones too. hunk calls them agent notes, so they are hidden until
+you press `a`, unless hunk's config has `agent_notes = true`. They are read
+once, as hunk opens, and cannot be answered from hunk.
+
+hunk can only show a thread on a line that is in the diff. A thread on a line
+that has since gone, or on a line this diff leaves out, is counted as hunk
+closes; `puffin comments` shows them all.
+
 ### `puffin approve [PR] [-m TEXT]`
 
 Approves the pull request at the commit it is on now. If you have a pending

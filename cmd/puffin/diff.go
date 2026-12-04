@@ -107,7 +107,12 @@ func diff(args []string) error {
 		show.Stdin, show.Stdout, show.Stderr = os.Stdin, os.Stdout, os.Stderr
 		return show.Run()
 	}
-	notes, err := hunk(dir, left, h.Head)
+	_, resolved := flags["--resolved"]
+	said := newFeed(repo, number, from.SHA == "", resolved)
+	notes, err := hunk(dir, left, h.Head, said)
+	if lost := said.unshown(); lost != "" {
+		fmt.Fprintln(os.Stderr, "puffin:", lost)
+	}
 	if err != nil || len(notes) == 0 {
 		return err
 	}

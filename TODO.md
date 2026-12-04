@@ -101,8 +101,11 @@ Written 2026-11-23, at the end of the session that built puffin.
 - **A note written in the last second before quitting hunk is lost.** hunk
   forgets notes when its window closes, so `puffin diff` reads them out once
   a second while it runs.
-- **`puffin diff` shows none of the comments already on the pull request.**
-  hunk can take them (`hunk session comment apply`); nothing feeds it yet.
+- **Threads in `puffin diff` have only been seen on one pull request**, with
+  two open threads from a bot and no replies. A reply was shown by hand. A
+  thread on a removed line, and one with a person's replies, have not been.
+- **A thread in `puffin diff` is the first 100 threads' worth, read once.** A
+  comment made while hunk is open does not appear until it is opened again.
 - **A version is only what a force push replaced.** GitHub records no plain
   push, so commits added on top between two force pushes have no version of
   their own; name the commit with `--since` instead.
