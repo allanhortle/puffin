@@ -23,6 +23,7 @@ type Comment struct {
 type Thread struct {
 	Path     string
 	Line     int    // 0 for a thread about the whole file, or a line since gone
+	Old      bool   // on a line the pull request removes: Line is of the base's file
 	Hunk     string // the diff the first comment was made on
 	Resolved bool
 	Outdated bool
@@ -47,7 +48,7 @@ const discussionQuery = `query($owner: String!, $name: String!, $number: Int!) {
       comments(first: 100) { nodes { author { __typename login } body createdAt } }
       reviews(first: 100) { nodes { author { __typename login } body state submittedAt } }
       reviewThreads(first: 100) { nodes {
-        isResolved isOutdated path line originalLine
+        isResolved isOutdated path line originalLine diffSide
         comments(first: 50) { nodes { author { __typename login } body createdAt diffHunk } }
       } }
     }
@@ -80,7 +81,7 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 				ReviewThreads struct {
 					Nodes []struct {
 						IsResolved, IsOutdated bool
-						Path                   string
+						Path, DiffSide         string
 						Line, OriginalLine     *int
 						Comments               struct{ Nodes []said }
 					}
@@ -122,7 +123,7 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 	sort.SliceStable(d.Conversation, func(i, j int) bool { return d.Conversation[i].At.Before(d.Conversation[j].At) })
 
 	for _, t := range p.ReviewThreads.Nodes {
-		thread := Thread{Path: t.Path, Resolved: t.IsResolved, Outdated: t.IsOutdated}
+		thread := Thread{Path: t.Path, Old: t.DiffSide == "LEFT", Resolved: t.IsResolved, Outdated: t.IsOutdated}
 		if t.Line != nil {
 			thread.Line = *t.Line
 		} else if t.OriginalLine != nil {

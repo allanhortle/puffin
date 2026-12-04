@@ -46,8 +46,9 @@ func (n hunkNote) note() (github.Note, bool) {
 }
 
 // hunk shows the diff of two commits, or trees, in hunk, and returns the
-// notes I had written in it when it closed.
-func hunk(dir, from, to string) ([]github.Note, error) {
+// notes I had written in it when it closed. What others have said about its
+// lines on GitHub is put into it once it is up.
+func hunk(dir, from, to string, said *feed) ([]github.Note, error) {
 	show := exec.Command("hunk", "diff", from, to)
 	show.Dir = dir
 	show.Stdin, show.Stdout, show.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -76,6 +77,7 @@ func hunk(dir, from, to string) ([]github.Note, error) {
 					continue
 				}
 			}
+			said.push(session)
 			var reply struct {
 				Comments []hunkNote `json:"comments"`
 			}

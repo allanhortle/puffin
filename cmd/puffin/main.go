@@ -97,6 +97,7 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
       --since WHERE        from somewhere else: base, reviewed, a version (v1, v2), a commit
       --pick               choose where from in a list
       --versions           list where it can be diffed from, and stop
+      --resolved           show the resolved threads on its lines too, not only the open ones
   puffin approve [PR]      approve a pull request as it stands, and submit with it any notes
                            waiting in your pending review. nothing means this branch's
       -m, --message TEXT   what the review says
