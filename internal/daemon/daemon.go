@@ -127,6 +127,7 @@ func Run(ctx context.Context, opts Options) error {
 	mux.HandleFunc("POST "+api.AdoptPath, d.adopt)
 	mux.HandleFunc("POST "+api.HerePath, d.here)
 	mux.HandleFunc("POST "+api.SyncPath, d.sync)
+	mux.HandleFunc("POST "+api.SnoozePath, d.snooze)
 	mux.HandleFunc("POST "+api.NudgePath, d.nudge)
 	mux.HandleFunc("GET "+api.StatsPath, d.stats)
 	mux.HandleFunc("POST "+api.ReopenPath, d.reopen)
@@ -325,6 +326,12 @@ func (d *daemon) scan(w http.ResponseWriter, r *http.Request) {
 func (d *daemon) nudge(w http.ResponseWriter, _ *http.Request) {
 	d.poller.Nudge()
 	reply(w, http.StatusAccepted, struct{}{})
+}
+
+func (d *daemon) snooze(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	t, err := d.tasks.Snooze(r.Context(), q.Get("task"), q.Get("wake") != "")
+	answer(w, t, err)
 }
 
 func (d *daemon) sync(w http.ResponseWriter, r *http.Request) {

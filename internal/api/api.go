@@ -31,6 +31,7 @@ const (
 	NudgePath    = "/v1/nudge"        // POST; something just changed on GitHub, look soon
 	StatsPath    = "/v1/stats"        // GET ?days=
 	ReopenPath   = "/v1/tasks/reopen" // POST ?task=
+	SnoozePath   = "/v1/tasks/snooze" // POST ?task=&wake=1
 )
 
 type Status struct {

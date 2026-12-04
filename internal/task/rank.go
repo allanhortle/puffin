@@ -2,7 +2,9 @@ package task
 
 import (
 	"context"
+	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
@@ -16,6 +18,7 @@ const (
 	Idle            // nothing is waiting on anyone: exploring, or no pull request yet
 	Machine         // checks are running, or it is in the merge queue
 	Reviewer        // out for review
+	Asleep          // snoozed: put down here by hand until something about it moves
 	Finished        // every pull request merged or closed; ready to sweep
 	Standing        // lives in a directory of its own with nothing to follow; always last
 )
@@ -109,10 +112,50 @@ func Headline(live []store.TaskChange) store.TaskChange {
 	return first
 }
 
+// Looks is everything about a task that, changing, makes it worth another
+// look: each pull request's status, open threads and commit, and what its
+// agent is doing.
+func Looks(t store.Task) string {
+	parts := []string{"agent=" + t.Agent}
+	for _, c := range t.Changes {
+		parts = append(parts, fmt.Sprintf("%s#%s:%s:%s:%d:%s", c.Repo, c.Head, c.State, c.Status, c.Unresolved, c.HeadSHA))
+	}
+	return strings.Join(parts, " ")
+}
+
+// Snoozed says whether a task was snoozed and nothing about it has moved
+// since.
+func Snoozed(t store.Task) bool {
+	return t.Snooze != "" && t.Snooze == Looks(t)
+}
+
+// Snooze puts a task to the bottom of the list until something about it
+// moves, or with wake brings it back now.
+func (m *Manager) Snooze(ctx context.Context, slug string, wake bool) (store.Task, error) {
+	tasks, err := m.Tasks(ctx)
+	if err != nil {
+		return store.Task{}, err
+	}
+	for _, t := range tasks {
+		if t.Slug != slug {
+			continue
+		}
+		t.Snooze = ""
+		if !wake {
+			t.Snooze = Looks(t)
+		}
+		return t, m.store.SetSnooze(ctx, t.ID, t.Snooze)
+	}
+	return store.Task{}, store.ErrNoTask
+}
+
 // Rank is how pressing a task is.
 func Rank(t store.Task) int {
 	if t.State != store.TaskOpen {
 		return Finished
+	}
+	if Snoozed(t) {
+		return Asleep
 	}
 	// An agent that has stopped to ask something is waiting on me, whatever
 	// the pull requests say.
