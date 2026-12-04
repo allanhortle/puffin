@@ -51,6 +51,9 @@ fragment prFull on PullRequest {
   mergeable mergeStateStatus reviewDecision
   isInMergeQueue mergeQueueEntry { position }
   reviewThreads(first: 100) { nodes { isResolved } }
+  reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login } } } }
+  latestReviews(first: 30) { nodes { state commit { oid } author { __typename login } } }
+  latestOpinionatedReviews(first: 30) { nodes { state author { login } } }
   commits(last: 1) { nodes { commit { statusCheckRollup {
     state
     contexts(first: 100) { nodes {
@@ -76,6 +79,8 @@ fragment prLight on PullRequest {
 
 type Actor struct {
 	Login string `json:"login"`
+	// Only where the query asks for it: User, Bot and so on.
+	Typename string `json:"__typename"`
 }
 
 // Context is one entry in a commit's check rollup: a CheckRun or a
@@ -141,13 +146,31 @@ type Node struct {
 		} `json:"nodes"`
 	} `json:"reviews"`
 
-	// Also only from FetchWatched: who the pull request is waiting on a
-	// review from, right now. A team's entry has no login.
+	// From FetchWatched and on the open side: who the pull request is
+	// waiting on a review from, right now. A team's entry has no login.
 	ReviewRequests *struct {
 		Nodes []struct {
 			RequestedReviewer *Actor `json:"requestedReviewer"`
 		} `json:"nodes"`
 	} `json:"reviewRequests"`
+
+	// Only on the open side: the last review each reviewer submitted, with
+	// the commit it was made on, and the last from each that gave a verdict.
+	LatestReviews *struct {
+		Nodes []struct {
+			State  string `json:"state"`
+			Author *Actor `json:"author"`
+			Commit *struct {
+				Oid string `json:"oid"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"latestReviews"`
+	LatestOpinionatedReviews *struct {
+		Nodes []struct {
+			State  string `json:"state"`
+			Author *Actor `json:"author"`
+		} `json:"nodes"`
+	} `json:"latestOpinionatedReviews"`
 
 	Mergeable        string `json:"mergeable"`
 	MergeStateStatus string `json:"mergeStateStatus"`

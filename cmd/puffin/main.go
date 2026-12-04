@@ -1131,7 +1131,7 @@ func column(s string, shown, width int) string {
 // The longest status word, and the whole status column: the word, a space,
 // two for threads, a space, three for the rest of the stack.
 const (
-	wordWidth    = 8
+	wordWidth    = 9
 	lettersWidth = wordWidth + 1 + 2 + 1 + 3
 )
 

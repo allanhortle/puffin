@@ -410,6 +410,9 @@ func (p *poller) fetch(ctx context.Context, heartbeat github.Heartbeat) error {
 			authored = append(authored, pr.Authored(n))
 		}
 	}
+	if before, err := p.store.Changes(ctx, store.RoleAuthor); err == nil {
+		pr.KeepKnown(authored, before)
+	}
 	// A pull request with a review task is asked after by number, and that
 	// answer replaces the search's: it also knows which commit I reviewed.
 	watching, err := p.store.WatchedReviews(ctx)
