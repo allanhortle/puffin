@@ -73,6 +73,19 @@ Written 2026-11-23, at the end of the session that built puffin.
 - **The left status needs the daemon.** With it stopped, the status bar stops
   updating.
 
+## One list, built 2026-12-07
+
+- **`puffin list` took the place of `tasks`, `prs` and `reviews`.** Nothing
+  answers to the old names. `~/dotfiles/dotfiles/.local/bin/ctx-fzf.mjs`
+  calls `puffin prs --json` and needs `list --prs --json`.
+- **How long a row has been as it is, is since its status last changed.** A
+  build that ran in the middle of a week out for review starts it again.
+- **A team asked for a review is counted, not named.**
+- **`--detail` leaves a row's last column off whole** when the terminal is
+  too narrow for it, and says nothing of having done so.
+- **A review nobody has started has no age** in `--detail`.
+- **One task in full, `puffin list NAME`, does not say who it is with.**
+
 ## Routines, built 2026-12-04
 
 - **Only seen on a toy.** One routine watching a number in a file, set up by
@@ -80,11 +93,24 @@ Written 2026-11-23, at the end of the session that built puffin.
   routine on Mixpanel, set up by the interactive agent in its pane, has not
   been made. Mixpanel's tools were seen to load and answer in a headless
   resumed session.
+- **A check in the pane has only been seen with a stand-in agent**, a script
+  that reads a line and reports. Typing into a real one, and the pause
+  before the key that sends, are untried.
+- **Every check grows the conversation** by a turn, in the pane or out of
+  sight. Nothing compacts it. A copy that started from the same place each
+  time was cheaper, and left nothing to inspect, which is why it went.
+- **A check never runs beside a live agent.** Anything in the routine's
+  session that is not a shell or puffin counts as one, so an editor left
+  open there stops its checks.
+- **A check in the pane waits on a permission prompt** for up to ten minutes
+  and is then `broken`. The row says `?` meanwhile.
+- **An agent is found by the pane its hooks last reported from**, so one
+  that has not had a turn since puffin was rebuilt is not checked until it has.
 - **A check uses the agent's default model.** Put `--model` in
   `routine_command` to make checks cheaper.
 - **A check that is refused a tool is `broken`**, and says which. The list of
   tools only changes by running `puffin routine --ready --tools` again.
-- **A routine is checked only from `puffin pick`.** `puffin tasks` shows the
+- **A routine is checked only from `puffin pick`.** `puffin list` shows the
   reading as it is and starts nothing.
 - **A picker left open does not start checks** for readings that go stale
   while it is open.
@@ -92,7 +118,7 @@ Written 2026-11-23, at the end of the session that built puffin.
   than the ttl, or `puffin routine --check`.
 - **A routine is an ordinary `work` task with a row in `routine`**, because
   adding a flow to the check on `task.flow` means rebuilding the table.
-  `puffin tasks --mine` lists it.
+  `puffin list --mine` lists it.
 - **`puffin stats` knows nothing of routines.** News is logged as `reading`
   events, and nothing reads them yet.
 

@@ -81,3 +81,15 @@ func TestParseReading(t *testing.T) {
 		}
 	}
 }
+
+func TestPanePrompt(t *testing.T) {
+	got := panePrompt("Check again.\n\nAnswer with:\n- changed: whether it is news", "signups")
+	if strings.ContainsAny(got, "\n\r") {
+		t.Errorf("a newline would send the message early: %q", got)
+	}
+	for _, want := range []string{"Check again. Answer with: - changed:", "puffin routine --report --task signups ", "--news"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the message lacks %q: %q", want, got)
+		}
+	}
+}

@@ -120,7 +120,7 @@ func (m *Manager) NewRoutine(ctx context.Context, req api.NewRoutine) (store.Tas
 }
 
 // routineAgent is the command for a routine's own agent: started under the
-// id its checks will copy, or carrying that conversation on. Carrying on
+// id its checks will carry on, or carrying that conversation on. Carrying on
 // fails when the conversation was never begun, and it is begun then.
 func (m *Manager) routineAgent(r store.Routine, promptFile string, resume bool) string {
 	fresh := m.cfg.Agent + " " + m.cfg.AgentSessionFlag + " " + quote(r.SessionID)
@@ -256,6 +256,10 @@ func (m *Manager) check(ctx context.Context, t store.Task) {
 	if ctx.Err() != nil {
 		return // the daemon is stopping, which says nothing about the routine
 	}
+	if errors.Is(err, errBusy) {
+		slog.Info("not checked", "routine", t.Slug, "why", err)
+		return // the reading stays stale, and is asked for again next time
+	}
 	now := time.Now()
 	if err != nil {
 		slog.Error("check failed", "routine", t.Slug, "err", err)
@@ -275,11 +279,165 @@ type reading struct {
 	Report   string `json:"report"`
 }
 
-// read runs one check: the routine command, in the routine's directory, on a
-// copy of its agent's conversation.
+// errBusy means the routine's agent is in its session and in the middle of
+// something. The check is left for the next time it is asked for: nothing
+// else may write to that conversation while the agent has it open.
+var errBusy = errors.New("its agent is busy in its session")
+
+// read runs one check, always in the routine's own conversation, so what a
+// check did is there to be read afterwards. The agent takes it in its pane
+// when it is sitting idle there, where I can watch. With the session closed
+// the routine command carries the conversation on out of sight.
 func (m *Manager) read(ctx context.Context, t store.Task) (reading, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
+	pane, live := m.agentPane(ctx, t.Slug)
+	switch {
+	case pane != "":
+		return m.readInPane(ctx, t, pane)
+	case live:
+		return reading{}, errBusy
+	}
+	return m.readAlone(ctx, t)
+}
+
+// Programs that are not an agent: a shell, and puffin showing the reading.
+// A message typed at a shell would be run as commands.
+var notAgents = map[string]bool{"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true, "tcsh": true, "nu": true, "puffin": true}
+
+// agentPane is the pane of an agent in the session that has finished its
+// turn and is waiting to be told something. Without one, live says whether
+// anything that could be an agent is running there at all: one that has not
+// reported yet, or is working, or is asking me something.
+func (m *Manager) agentPane(ctx context.Context, session string) (pane string, live bool) {
+	panes, err := m.tmux.Panes(ctx, session)
+	if err != nil {
+		return "", false // no session
+	}
+	for _, p := range panes {
+		if notAgents[strings.TrimPrefix(p.Command, "-")] {
+			continue
+		}
+		live = true
+		if p.Agent == AgentDone {
+			return p.ID, true
+		}
+	}
+	return "", live
+}
+
+// paneReport is what the agent in a pane is told after the check prompt: how
+// to hand the reading over, since it cannot answer in a shape as the routine
+// command does.
+const paneReport = `puffin is asking and I may not be here, so ask me nothing. When you have the reading, hand it over by running: puffin routine --report --task %s --headline "<headline>" --body "<report>" and add --news only if changed is true.`
+
+func panePrompt(check, slug string) string {
+	return strings.Join(strings.Fields(check+" "+fmt.Sprintf(paneReport, slug)), " ")
+}
+
+const (
+	// How often a check in a pane looks at what its agent is doing.
+	paneInterval = 2 * time.Second
+	// How long an agent may take to start on what it was told.
+	paneStart = 30 * time.Second
+)
+
+// readInPane asks the agent in its pane to check, and waits for it to hand
+// the reading over with `puffin routine --report`.
+func (m *Manager) readInPane(ctx context.Context, t store.Task, pane string) (reading, error) {
+	got := make(chan reading, 1)
+	m.checkMu.Lock()
+	m.reports[t.ID] = got
+	m.checkMu.Unlock()
+	defer func() {
+		m.checkMu.Lock()
+		delete(m.reports, t.ID)
+		m.checkMu.Unlock()
+	}()
+	if err := m.tmux.Say(ctx, pane, panePrompt(m.cfg.RoutineCheckPrompt, t.Slug)); err != nil {
+		return reading{}, errBusy // the pane went between looking and typing
+	}
+	slog.Info("asked the agent in its pane", "routine", t.Slug, "pane", pane)
+	tick := time.NewTicker(paneInterval)
+	defer tick.Stop()
+	asked, started := time.Now(), false
+	for {
+		select {
+		case r := <-got:
+			return r, nil
+		case <-ctx.Done():
+			if ctx.Err() == context.DeadlineExceeded {
+				return reading{}, fmt.Errorf("its agent had not reported after %s: look in its session", checkTimeout)
+			}
+			return reading{}, ctx.Err()
+		case <-tick.C:
+		}
+		state := ""
+		if panes, err := m.tmux.Panes(ctx, t.Slug); err == nil {
+			for _, p := range panes {
+				if p.ID == pane {
+					state = p.Agent
+				}
+			}
+		}
+		switch {
+		case state == AgentWorking || state == AgentWaiting:
+			started = true
+			continue
+		case state == AgentDone && !started && time.Since(asked) < paneStart:
+			continue // it has not taken the message in yet
+		}
+		// Its turn is over, or it has gone. A report made as its last act
+		// is already here.
+		select {
+		case r := <-got:
+			return r, nil
+		default:
+		}
+		if state == "" {
+			return reading{}, errors.New("its agent went away before reporting")
+		}
+		return reading{}, errors.New("its agent finished without reporting: it hands a reading over with `puffin routine --report`")
+	}
+}
+
+// Report is a routine's agent handing over a reading it took in its pane:
+// the answer to a check that asked it, or one I had it take myself.
+func (m *Manager) Report(ctx context.Context, req api.RoutineReport) (store.Task, error) {
+	t, err := m.store.Task(ctx, req.Task)
+	if err != nil {
+		return store.Task{}, fmt.Errorf("%q: %w", req.Task, err)
+	}
+	if t.Routine == nil {
+		return t, fmt.Errorf("%s is not a routine", t.Slug)
+	}
+	if !t.Routine.Ready() {
+		return t, fmt.Errorf("%s has not been set up yet: say so first with `puffin routine --ready`", t.Slug)
+	}
+	r := reading{Changed: req.Changed, Headline: firstLine(req.Headline), Report: strings.TrimSpace(req.Report)}
+	if r.Headline == "" {
+		return t, errors.New("a reading needs a headline: --headline \"the number first\"")
+	}
+	m.checkMu.Lock()
+	waiting := m.reports[t.ID]
+	m.checkMu.Unlock()
+	if waiting != nil {
+		select {
+		case waiting <- r:
+			return t, nil // the check that asked saves it
+		default: // it already has one, and this is a later reading
+		}
+	}
+	if err := m.store.SaveReading(ctx, t.ID, r.Changed, r.Headline, r.Report, time.Now()); err != nil {
+		return t, err
+	}
+	m.syncSoon(ctx)
+	return m.store.Task(ctx, t.Slug)
+}
+
+// readAlone runs the routine command, in the routine's directory: the
+// agent's conversation carried on with nobody there.
+func (m *Manager) readAlone(ctx context.Context, t store.Task) (reading, error) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", m.cfg.RoutineCommand)
 	cmd.Dir = t.Dir
 	cmd.Env = append(os.Environ(),
@@ -383,5 +541,7 @@ func summariseRoutine(r store.Routine) Summary {
 	case r.Error != "":
 		return Summary{Word: "broken", Colour: "red"}
 	}
+	// Nothing new, or news I have read. A routine is never snoozed: reading
+	// its news only puts it back to waiting for the next.
 	return Summary{Word: "quiet", Colour: "colour242"}
 }

@@ -62,7 +62,7 @@ var labels = map[string]Label{
 	Failing:          {"failing", "F", "red"},
 	Conflict:         {"conflict", "C", "red"},
 	ChangesRequested: {"changes", "R", "red"},
-	Commented:        {"commented", "R", "red"},
+	Commented:        {"comments", "R", "red"},
 	Queued:           {"queued", "Q", "yellow"},
 	Merged:           {"merged", "M", "magenta"},
 	Closed:           {"closed", "X", "colour242"},
@@ -118,8 +118,14 @@ type PR struct {
 	Commented []string `json:"commented,omitempty"`
 	// Everyone who requested changes has been asked to look again, so the
 	// changes GitHub still says are requested are theirs to withdraw.
-	Reasked bool   `json:"reasked,omitempty"`
-	Checks  Checks `json:"checks"`
+	Reasked bool `json:"reasked,omitempty"`
+	// Who a review is asked of now, and how many teams besides. Then whose
+	// verdict stands: an approval, or a request for changes.
+	Asked      []string `json:"asked,omitempty"`
+	AskedTeams int      `json:"asked_teams,omitempty"`
+	Approved   []string `json:"approved,omitempty"`
+	ChangesBy  []string `json:"changes_by,omitempty"`
+	Checks     Checks   `json:"checks"`
 
 	// The commit my last review was submitted on, for a pull request I am
 	// reviewing.
@@ -189,8 +195,24 @@ func Authored(n github.Node) PR {
 	asked := map[string]bool{}
 	if n.ReviewRequests != nil {
 		for _, r := range n.ReviewRequests.Nodes {
-			if r.RequestedReviewer != nil {
+			switch {
+			case r.RequestedReviewer == nil:
+			case r.RequestedReviewer.Login == "":
+				p.AskedTeams++ // only a person has a login
+			default:
 				asked[r.RequestedReviewer.Login] = true
+				p.Asked = append(p.Asked, r.RequestedReviewer.Login)
+			}
+		}
+	}
+	if n.LatestOpinionatedReviews != nil {
+		for _, r := range n.LatestOpinionatedReviews.Nodes {
+			switch {
+			case r.Author == nil:
+			case r.State == "APPROVED":
+				p.Approved = append(p.Approved, r.Author.Login)
+			case r.State == "CHANGES_REQUESTED":
+				p.ChangesBy = append(p.ChangesBy, r.Author.Login)
 			}
 		}
 	}
@@ -526,6 +548,11 @@ func deriveStatus(p PR) string {
 			return Ready // blocked by its own draftness, not by anyone
 		}
 		if p.ReviewDecision == "REVIEW_REQUIRED" || p.Reasked {
+			// Out with a reviewer, but an open thread is mine to answer
+			// first, whoever left it: a person asked again, or a bot.
+			if p.Unresolved > 0 {
+				return Commented
+			}
 			return WaitingReview
 		}
 		return WaitingMe

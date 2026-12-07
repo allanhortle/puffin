@@ -8,7 +8,7 @@ import (
 // Routine is what makes a task a routine: the agent conversation that knows
 // what to watch, how long a reading stays fresh, and the last reading.
 type Routine struct {
-	// The agent's conversation. Each check runs on a copy of it.
+	// The agent's conversation. Each check is another turn of it.
 	SessionID string `json:"session_id"`
 	TTLSecs   int    `json:"ttl_secs"`
 	// What a check may use with nobody there to ask.
@@ -117,13 +117,8 @@ func (s *Store) FailReading(ctx context.Context, task int64, why string, now tim
 	return err
 }
 
-// SeeRoutine records that I have read a routine's news, or with unseen that
-// I have not after all.
-func (s *Store) SeeRoutine(ctx context.Context, task int64, unseen bool, now time.Time) error {
-	at := null(stamp(now))
-	if unseen {
-		at = null("")
-	}
-	_, err := s.DB.ExecContext(ctx, `UPDATE routine SET seen_at = ? WHERE task_id = ?`, at, task)
+// SeeRoutine records that I have read a routine's news.
+func (s *Store) SeeRoutine(ctx context.Context, task int64, now time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE routine SET seen_at = ? WHERE task_id = ?`, stamp(now), task)
 	return err
 }

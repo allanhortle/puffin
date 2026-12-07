@@ -27,15 +27,17 @@ import (
 const routineInterval = 2 * time.Second
 
 // routine makes a routine, or with --ready is its agent saying it is set up,
-// or with --check reads one now.
+// with --report is its agent handing over a reading, or with --check reads
+// one now.
 func routine(args []string) error {
-	flags, rest, err := parse(args, "--ttl", "--name", "--tools", "--headline", "--task")
+	flags, rest, err := parse(args, "--ttl", "--name", "--tools", "--headline", "--task", "--body")
 	if err != nil {
 		return err
 	}
 	_, ready := flags["--ready"]
 	_, check := flags["--check"]
-	if ready || check {
+	_, report := flags["--report"]
+	if ready || check || report {
 		slug := last(flags["--task"])
 		if slug == "" && len(rest) > 0 {
 			slug = rest[0]
@@ -52,6 +54,15 @@ func routine(args []string) error {
 				return err
 			}
 			fmt.Println("checking", slug)
+			return nil
+		}
+		if report {
+			_, news := flags["--news"]
+			if _, err := daemonClient().Report(ctx, api.RoutineReport{Task: slug, Changed: news,
+				Headline: last(flags["--headline"]), Report: last(flags["--body"])}); err != nil {
+				return err
+			}
+			fmt.Println("reading taken for", slug)
 			return nil
 		}
 		t, err := daemonClient().RoutineReady(ctx, api.RoutineReady{Task: slug,
@@ -181,9 +192,6 @@ func readingText(t store.Task, now time.Time) string {
 	}
 	if r.Report != "" {
 		b.WriteString("\n" + renderMarkdown(r.Report))
-	}
-	if r.New() {
-		b.WriteString("\n" + grey("puffin snooze, or ctrl-x in the list, says you have read it") + "\n")
 	}
 	return b.String()
 }

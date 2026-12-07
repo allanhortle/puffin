@@ -196,6 +196,16 @@ func (c *Client) RoutineReady(ctx context.Context, req api.RoutineReady) (store.
 	return t, c.do(ctx, http.MethodPost, api.ReadyPath, bytes.NewReader(body), &t)
 }
 
+// Report hands a routine's reading to the daemon.
+func (c *Client) Report(ctx context.Context, req api.RoutineReport) (store.Task, error) {
+	var t store.Task
+	body, err := json.Marshal(req)
+	if err != nil {
+		return t, err
+	}
+	return t, c.do(ctx, http.MethodPost, api.ReportPath, bytes.NewReader(body), &t)
+}
+
 // Check starts a check of every stale routine, or of task whatever its age.
 func (c *Client) Check(ctx context.Context, task string) (api.Checked, error) {
 	var out api.Checked

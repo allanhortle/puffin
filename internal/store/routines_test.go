@@ -70,17 +70,12 @@ func TestRoutine(t *testing.T) {
 		t.Fatalf("a failed check: %+v", r)
 	}
 
-	must(s.SeeRoutine(ctx, task.ID, false, now.Add(4*time.Hour)))
+	must(s.SeeRoutine(ctx, task.ID, now.Add(4*time.Hour)))
 	if r = routine(); r.New() {
 		t.Fatalf("read, so no longer new: %+v", r)
 	}
-	must(s.SeeRoutine(ctx, task.ID, true, now.Add(4*time.Hour)))
-	if r = routine(); !r.New() {
-		t.Fatalf("unread again: %+v", r)
-	}
 
 	// The next news is new whatever was read before it.
-	must(s.SeeRoutine(ctx, task.ID, false, now.Add(4*time.Hour)))
 	must(s.SaveReading(ctx, task.ID, true, "60 this week", "down again", now.Add(5*time.Hour)))
 	if r = routine(); !r.New() || r.Error != "" {
 		t.Fatalf("news after reading: %+v", r)

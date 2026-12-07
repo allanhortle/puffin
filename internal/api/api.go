@@ -17,24 +17,25 @@ const (
 	ReviewsPath  = "/v1/reviews"
 	PRPath       = "/v1/pr" // GET; ?target= or ?repo=&branch= or ?repo=&number=
 	PRsPath      = "/v1/prs"
-	ReposPath    = "/v1/repos"          // GET lists; POST scans the roots again
-	TasksPath    = "/v1/tasks"          // GET lists; POST makes one
-	AttachPath   = "/v1/tasks/attach"   // POST
-	EnsurePath   = "/v1/tasks/ensure"   // POST ?task=
-	ClosePath    = "/v1/tasks/close"    // POST ?task=&force=1
-	SweepPath    = "/v1/tasks/sweep"    // POST
-	ReviewPath   = "/v1/tasks/review"   // POST ?repo=&number=
-	RenamePath   = "/v1/tasks/rename"   // POST ?task=&to=
-	AdoptPath    = "/v1/tasks/adopt"    // POST
-	HerePath     = "/v1/tasks/here"     // POST
-	SyncPath     = "/v1/sync"           // POST; an agent changed state, show it now
-	NudgePath    = "/v1/nudge"          // POST; something just changed on GitHub, look soon
-	StatsPath    = "/v1/stats"          // GET ?days=
-	ReopenPath   = "/v1/tasks/reopen"   // POST ?task=
-	SnoozePath   = "/v1/tasks/snooze"   // POST ?task=&wake=1
-	RoutinesPath = "/v1/routines"       // POST makes one
-	ReadyPath    = "/v1/routines/ready" // POST; its agent says it is set up
-	CheckPath    = "/v1/routines/check" // POST; starts every stale one, or ?task= whatever its age
+	ReposPath    = "/v1/repos"           // GET lists; POST scans the roots again
+	TasksPath    = "/v1/tasks"           // GET lists; POST makes one
+	AttachPath   = "/v1/tasks/attach"    // POST
+	EnsurePath   = "/v1/tasks/ensure"    // POST ?task=
+	ClosePath    = "/v1/tasks/close"     // POST ?task=&force=1
+	SweepPath    = "/v1/tasks/sweep"     // POST
+	ReviewPath   = "/v1/tasks/review"    // POST ?repo=&number=
+	RenamePath   = "/v1/tasks/rename"    // POST ?task=&to=
+	AdoptPath    = "/v1/tasks/adopt"     // POST
+	HerePath     = "/v1/tasks/here"      // POST
+	SyncPath     = "/v1/sync"            // POST; an agent changed state, show it now
+	NudgePath    = "/v1/nudge"           // POST; something just changed on GitHub, look soon
+	StatsPath    = "/v1/stats"           // GET ?days=
+	ReopenPath   = "/v1/tasks/reopen"    // POST ?task=
+	SnoozePath   = "/v1/tasks/snooze"    // POST ?task=&wake=1
+	RoutinesPath = "/v1/routines"        // POST makes one
+	ReadyPath    = "/v1/routines/ready"  // POST; its agent says it is set up
+	CheckPath    = "/v1/routines/check"  // POST; starts every stale one, or ?task= whatever its age
+	ReportPath   = "/v1/routines/report" // POST; its agent hands over a reading
 )
 
 type Status struct {
@@ -149,6 +150,16 @@ type RoutineReady struct {
 	Headline string `json:"headline,omitempty"`
 	// A new TTL, or empty to keep the one it was made with.
 	TTL string `json:"ttl,omitempty"`
+}
+
+// RoutineReport is a routine's agent handing over a reading it took in its
+// own pane.
+type RoutineReport struct {
+	Task string `json:"task"`
+	// Whether it is news worth my attention.
+	Changed  bool   `json:"changed"`
+	Headline string `json:"headline"`
+	Report   string `json:"report"`
 }
 
 // Checked is the routines a request started checking.

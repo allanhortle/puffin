@@ -166,6 +166,9 @@ func TestSnooze(t *testing.T) {
 	if Rank(asked) != Asleep {
 		t.Errorf("snoozed, it ranks %d", Rank(asked))
 	}
+	if got := Summarise(asked).Word; got != "snoozed" {
+		t.Errorf("snoozed, it says %q", got)
+	}
 	for name, move := range map[string]func(*store.Task){
 		"another push":    func(t *store.Task) { t.Changes[0].HeadSHA = "two" },
 		"a new status":    func(t *store.Task) { t.Changes[0].Status = pr.ReviewRequested },
@@ -177,6 +180,9 @@ func TestSnooze(t *testing.T) {
 		move(&moved)
 		if Rank(moved) != Mine {
 			t.Errorf("%s left it asleep, ranked %d", name, Rank(moved))
+		}
+		if got := Summarise(moved).Word; got == "snoozed" {
+			t.Errorf("%s left it saying snoozed", name)
 		}
 	}
 	asked.Changes[0].State, asked.Changes[0].Status = "MERGED", pr.Merged

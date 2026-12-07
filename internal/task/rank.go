@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -131,6 +132,9 @@ func Snoozed(t store.Task) bool {
 	return t.Snooze != "" && t.Snooze == Looks(t)
 }
 
+// ErrRoutineSnooze is the answer to snoozing a routine.
+var ErrRoutineSnooze = errors.New("a routine is not snoozed: opening it reads its news, and it is quiet until a check finds more")
+
 // Snooze puts a task to the bottom of the list until something about it
 // moves, or with wake brings it back now.
 func (m *Manager) Snooze(ctx context.Context, slug string, wake bool) (store.Task, error) {
@@ -142,14 +146,10 @@ func (m *Manager) Snooze(ctx context.Context, slug string, wake bool) (store.Tas
 		if t.Slug != slug {
 			continue
 		}
-		// A routine is not put to sleep: it is read, and comes back by itself
-		// when a check finds something new. Waking one says it is unread.
+		// A routine is not put to sleep. Going to it reads its news, and it
+		// comes back by itself when a check finds more.
 		if t.Routine != nil {
-			if err := m.store.SeeRoutine(ctx, t.ID, wake, time.Now()); err != nil {
-				return t, err
-			}
-			m.syncSoon(ctx)
-			return m.store.Task(ctx, slug)
+			return t, ErrRoutineSnooze
 		}
 		t.Snooze = ""
 		if !wake {
@@ -227,20 +227,33 @@ type Summary struct {
 	Word   string
 	Colour string // a tmux colour name
 	// Of the pull request that speaks for the task, when there is one.
+	Repo       string
 	Number     int
 	Unresolved int
 	Author     string
-	More       int // its other pull requests, which say nothing here
+	StatusAt   string // when it took that status
+	More       int    // its other pull requests, which say nothing here
 }
 
 // Summarise is the word for a task: the status of the pull request that
 // speaks for it, and for a finished task how it ended. With no pull request
 // there is still something to say: that the task lives in a directory as it
 // is, that it has not got as far as one, or that it is an exploration.
+//
+// A task I have snoozed says so in grey, in place of its status, for as
+// long as it is asleep.
 func Summarise(t store.Task) Summary {
 	if t.Routine != nil && t.State == store.TaskOpen {
 		return summariseRoutine(*t.Routine)
 	}
+	out := summarise(t)
+	if t.State == store.TaskOpen && Snoozed(t) {
+		out.Word, out.Colour = "snoozed", "colour242"
+	}
+	return out
+}
+
+func summarise(t store.Task) Summary {
 	live := Live(t)
 	if t.State != store.TaskOpen {
 		live = t.Changes // a finished task shows how it ended
@@ -260,6 +273,7 @@ func Summarise(t store.Task) Summary {
 		label := pr.PR{Status: first.Status, IsDraft: first.IsDraft}.Label()
 		out.Word, out.Colour = label.Word, label.Colour
 		out.Number, out.Unresolved, out.Author = first.Number, first.Unresolved, first.Author
+		out.Repo, out.StatusAt = first.Repo, first.StatusAt
 	}
 	return out
 }

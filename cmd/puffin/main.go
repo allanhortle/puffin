@@ -13,7 +13,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,8 +20,6 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
-
-	"golang.org/x/term"
 
 	"github.com/allanhortle/puffin/internal/api"
 	"github.com/allanhortle/puffin/internal/client"
@@ -62,15 +59,20 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
                            redraws as each answers
   puffin routine [what to watch...]
                            make a routine: an agent told what to keep an eye on, which
-                           works out how with you and is then asked again, unattended,
-                           each time you open the list with its reading gone stale. news
-                           puts it at the top of the list until you snooze it
+                           works out how with you and is then asked again each time you
+                           open the list with its reading gone stale: in its pane when it
+                           is sitting idle there, or in the same conversation out of sight
+                           when its session is closed. news
+                           puts it at the top of the list until you go to it
       --ttl 4h             how long a reading stays fresh: 30m, 4h, 1d
       --name NAME          the routine's name, instead of one made from the prompt
       -e, --edit           write what to watch in $EDITOR
       --ready --tools "…"  for the routine's agent: it is set up, and its checks may use
                            these tools and no others; --headline is its first reading
       --check [NAME]       read it again now, whatever its age
+      --report --headline "…" --body "…" [--news]
+                           for the routine's agent: the reading it has just taken in its
+                           pane; --news says it is worth your attention
   puffin reading [NAME]    a routine's last reading; --follow to keep showing it
   puffin pr N              make, or return to, the task for a pull request: a worktree on its
                            branch. one of yours to carry on with, or one to review, with an
@@ -81,23 +83,28 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
   puffin adopt [PATH]      make a task out of an existing worktree, here or at PATH, by
                            moving it into the task as it stands
       --name NAME          the task's name, instead of the branch's
-  puffin tasks [NAME]      every task, as the picker lists them, or one with its worktrees
-                           and pull requests; --json
+  puffin list [NAME]       your tasks and the reviews asked of you, as the picker lists
+                           them, or one task with its worktrees and pull requests
+      -l, --detail         a row's pull request, how long it has been as it is, and who
+                           it is with: asked, approved, wanting changes
+      --prs                a row for every pull request the daemon holds, instead of a
+                           row a task
+      --state STATE        only rows in a state: the word a row starts with, such as
+                           waiting or review, or open, done or discarded. several with
+                           commas
+      --mine, --others     only your own work, or only other people's pull requests
       --since WHEN         the tasks something has happened to since then, finished ones
-                           too: today, yesterday, a date, or 3d or 12h ago
-      --today              the same as --since today
-      --mine               only my own work
-      --others             only other people's pull requests, which I have a task to review
-      --state STATE        only those in a state: the word a row starts with, such as merged
-                           or review, or open, done or discarded. several with commas
+                           too: today, yesterday, a date, or 3d or 12h ago. --today is
+                           --since today
+      --json               for other tools to read: the tasks, or with --prs everything
+                           the daemon holds
   puffin switch NAME       go to a task's session, bringing it back if it has gone
   puffin rename [NAME] NEW give a task and its session another name; the directory and
                            branches keep theirs
   puffin close [NAME]      remove a task's worktrees, session and directory
       --force              even if a worktree has uncommitted work
   puffin snooze [NAME]     put a task at the bottom of the list until something about it
-                           moves: a status, a thread, a push, or its agent. for a routine,
-                           say its news is read, until a check finds more
+                           moves: a status, a thread, a push, or its agent
       --off                wake it now
   puffin sweep             close every task whose pull requests have all merged or closed
   puffin reopen [NAME]     there is more to do on a task whose pull requests have all
@@ -112,8 +119,6 @@ const help = `puffin: tasks, worktrees and pull requests, in tmux
   puffin status            daemon health, last fetch, resolved windows; --json for the raw reply
   puffin refresh           one poll cycle now; --force refetches even if nothing moved
   puffin watch [target]    follow one pull request; target is a number, branch or worktree
-  puffin prs               every pull request the daemon holds; --json for other tools to read
-  puffin reviews           the pull requests waiting on your review
   puffin read [PR]         a pull request's title, people, size and description, rendered,
                            with its pictures as links. PR is a number or link; nothing
                            means this branch's
@@ -188,8 +193,8 @@ func main() {
 		err = newTask(args)
 	case "attach":
 		err = attach(args)
-	case "tasks":
-		err = tasks(args)
+	case "list":
+		err = list(args)
 	case "pick":
 		err = pick(args)
 	case "review", "pr":
@@ -222,10 +227,6 @@ func main() {
 		err = status(flag("--json"))
 	case "refresh":
 		err = refresh(flag("--force"))
-	case "prs":
-		err = prs(flag("--json"))
-	case "reviews":
-		err = reviews()
 	case "stats":
 		err = stats(args)
 	case "read":
@@ -598,61 +599,6 @@ func statsText(got store.Stats, days int) string {
 	row("Tasks", strconv.Itoa(got.TasksStarted)+" started",
 		fmt.Sprintf("%d done  %d discarded", got.TasksDone, got.TasksDiscarded))
 	return b.String()
-}
-
-func prs(asJSON bool) error {
-	ctx, cancel := timeout(clientTimeout)
-	defer cancel()
-	all, err := daemonClient().PRs(ctx)
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(all)
-	}
-	for _, open := range []bool{true, false} {
-		for _, p := range all.PRs {
-			if (p.State == "OPEN") != open {
-				continue
-			}
-			label := p.Label()
-			line := paint(label.Colour, fmt.Sprintf("%-8s", label.Word)) + " " +
-				paint("colour242", fmt.Sprintf("%s#%d", p.Repo, p.Number)) + " " + p.Title
-			if p.Unresolved > 0 {
-				line += " " + paint("red", fmt.Sprintf("•%d", p.Unresolved))
-			}
-			fmt.Println(line)
-		}
-	}
-	return nil
-}
-
-// reviews is the pull requests waiting on my review.
-func reviews() error {
-	ctx, cancel := timeout(clientTimeout)
-	defer cancel()
-	r, err := daemonClient().Reviews(ctx)
-	if err != nil {
-		return err
-	}
-	if r.Count == 0 {
-		fmt.Println("nothing waiting on you")
-		return nil
-	}
-	for _, p := range r.PRs {
-		line := paint("yellow", fmt.Sprintf("#%d", p.Number)) + " " + paint("colour242", p.Repo)
-		if p.Author != "" {
-			line += " " + paint("blue", "@"+p.Author)
-		}
-		fmt.Println(line, p.Title)
-	}
-	// The count is the whole total, the list only the first page of it.
-	if r.Count > len(r.PRs) {
-		fmt.Println(paint("colour242", fmt.Sprintf("… and %d more", r.Count-len(r.PRs))))
-	}
-	return nil
 }
 
 func prURL(p pr.PR) string {
@@ -1091,87 +1037,6 @@ func sinceTime(s string, now time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("since %q: want today, yesterday, a date like 2026-12-01, or 3d or 12h", s)
 }
 
-func tasks(args []string) error {
-	flags, rest, err := parse(args, "--since", "--state")
-	if err != nil {
-		return err
-	}
-	since := last(flags["--since"])
-	if _, today := flags["--today"]; today {
-		since = "today"
-	}
-	var all []store.Task
-	var from time.Time
-	if since != "" {
-		if from, err = sinceTime(since, time.Now()); err != nil {
-			return err
-		}
-		ctx, cancel := timeout(clientTimeout)
-		defer cancel()
-		if all, err = daemonClient().TasksSince(ctx, from); err != nil {
-			return err
-		}
-		sort.SliceStable(all, func(i, j int) bool { return task.Rank(all[i]) < task.Rank(all[j]) })
-	} else if all, err = ranked(); err != nil {
-		return err
-	}
-	// Mine is work of my own, and the others are somebody else's pull
-	// requests that I have a task to review.
-	_, mine := flags["--mine"]
-	_, others := flags["--others"]
-	if mine != others {
-		kept := all[:0]
-		for _, t := range all {
-			if (t.Flow == "review") == others {
-				kept = append(kept, t)
-			}
-		}
-		all = kept
-	}
-	// A state is the word a row starts with, or what became of the task:
-	// open, done or discarded. Several, with commas or by repeating the flag.
-	if wanted := strings.Split(strings.Join(flags["--state"], ","), ","); len(flags["--state"]) > 0 {
-		kept := all[:0]
-		for _, t := range all {
-			if slices.Contains(wanted, t.State) || slices.Contains(wanted, task.Summarise(t).Word) {
-				kept = append(kept, t)
-			}
-		}
-		all = kept
-	}
-	if _, asJSON := flags["--json"]; asJSON {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(all)
-	}
-	if len(rest) > 0 {
-		for _, t := range all {
-			if t.Slug == rest[0] {
-				printTask(t, true)
-				return nil
-			}
-		}
-		return fmt.Errorf("%q: %w", rest[0], store.ErrNoTask)
-	}
-	// The list the picker shows, a row a task, cut to the terminal so that a
-	// long title does not wrap the columns out of line.
-	width := 0
-	if term.IsTerminal(int(os.Stdout.Fd())) {
-		width, _, _ = term.GetSize(int(os.Stdout.Fd()))
-	}
-	rows := make([]pickRow, len(all))
-	for i, t := range all {
-		rows[i] = pickLine(t)
-	}
-	if since != "" {
-		fmt.Println(paint("colour242", fmt.Sprintf("  %s since %s", plural(len(all), "task", "tasks"), from.Format("Mon 2 Jan 15:04"))))
-	}
-	for _, line := range layOut(rows, width) {
-		fmt.Println(line)
-	}
-	return nil
-}
-
 func changeLabel(c store.TaskChange) pr.Label {
 	return pr.PR{Status: c.Status, IsDraft: c.IsDraft}.Label()
 }
@@ -1211,8 +1076,8 @@ func printTask(t store.Task, detail bool) {
 			continue
 		}
 		label := changeLabel(c)
-		line := fmt.Sprintf("      %s #%d %s", paint(label.Colour, fmt.Sprintf("%-*s", wordWidth, label.Word)),
-			c.Number, paint("colour242", c.Head))
+		line := fmt.Sprintf("      %s %s %s", paint(label.Colour, fmt.Sprintf("%-*s", wordWidth, label.Word)),
+			linkPR(c.Repo, c.Number, fmt.Sprintf("#%d", c.Number)), paint("colour242", c.Head))
 		if c.Unresolved > 0 {
 			line += " " + paint("red", fmt.Sprintf("•%d", c.Unresolved))
 		}
@@ -1301,10 +1166,6 @@ func pickLine(t store.Task) pickRow {
 	}
 	// Three columns of fixed width, so every row's name starts in the same
 	// place: the word, its unresolved threads, the rest of its stack.
-	// A snoozed task keeps its word and loses its colour.
-	if task.Snoozed(t) {
-		colour = "colour242"
-	}
 	letters := paint(colour, fmt.Sprintf("%-*s", wordWidth, word)) + " " +
 		paint("red", fmt.Sprintf("%-2s", threads)) + " " + paint("colour242", fmt.Sprintf("%-3s", more))
 	shown := lettersWidth
@@ -1348,9 +1209,8 @@ func reviewLine(p pr.PR) pickRow {
 		name:   name, author: p.Author, title: p.Title}
 }
 
-// pickLines is the one list: my tasks and the reviews asked of me, whatever
-// is waiting on me first. A review request counts as waiting on me, and
-// follows the tasks that are.
+// pickLines is the one list as the finder takes it: each row behind a key
+// that says what Enter should act on.
 func pickLines() ([]string, error) {
 	all, err := ranked()
 	if err != nil {
@@ -1362,33 +1222,9 @@ func pickLines() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	tasked := map[string]bool{}
-	for _, t := range all {
-		for _, c := range t.Changes {
-			tasked[fmt.Sprintf("%s#%d", c.Repo, c.Number)] = true
-		}
-	}
-	var lines []pickRow
-	reviews := func() {
-		for _, p := range asked.PRs {
-			if !tasked[fmt.Sprintf("%s#%d", p.Repo, p.Number)] {
-				lines = append(lines, reviewLine(p))
-			}
-		}
-	}
-	placed := false
-	for _, t := range all {
-		if !placed && task.Rank(t) > task.Mine {
-			reviews()
-			placed = true
-		}
-		lines = append(lines, pickLine(t))
-	}
-	if !placed {
-		reviews()
-	}
-	out := layOut(lines, 0)
-	for i, row := range lines {
+	rows := rowsOf(entries(all, asked.PRs))
+	out := layOut(rows, 0)
+	for i, row := range rows {
 		out[i] = row.key + "\t" + out[i]
 	}
 	return out, nil
@@ -1736,19 +1572,11 @@ func snooze(args []string) error {
 			wake = wake || (t.Slug == slug && task.Snoozed(t))
 		}
 	}
-	t, err := c.Snooze(ctx, slug, wake)
+	_, err = c.Snooze(ctx, slug, wake)
 	if err != nil {
 		return err
 	}
 	if _, picked := flags["--row"]; picked {
-		return nil
-	}
-	if t.Routine != nil {
-		if wake {
-			fmt.Println(slug, "is unread again")
-		} else {
-			fmt.Println("read", slug+": it comes back when a check finds something new")
-		}
 		return nil
 	}
 	if wake {

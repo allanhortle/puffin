@@ -107,6 +107,18 @@ func TestStatus(t *testing.T) {
 		{name: "an unread pending status is a build",
 			node: node("BLOCKED", status("UI Tests", "PENDING", "Build 12 in progress")), want: Building},
 		{name: "blocked on review", node: node("BLOCKED", run("test", "SUCCESS", 1, 10)), want: WaitingReview},
+		{name: "out for review with an open thread is mine", node: node("BLOCKED"),
+			edit: func(n *github.Node) {
+				if err := json.Unmarshal([]byte(`{"reviewThreads": {"nodes": [{"isResolved": false}]}}`), n); err != nil {
+					panic(err)
+				}
+			}, want: Commented},
+		{name: "out for review with its threads resolved", node: node("BLOCKED"),
+			edit: func(n *github.Node) {
+				if err := json.Unmarshal([]byte(`{"reviewThreads": {"nodes": [{"isResolved": true}]}}`), n); err != nil {
+					panic(err)
+				}
+			}, want: WaitingReview},
 		{name: "approved and still blocked is mine", node: node("BLOCKED"),
 			edit: func(n *github.Node) { n.ReviewDecision = "APPROVED" }, want: WaitingMe},
 		{name: "a draft is blocked by itself", node: node("BLOCKED"),

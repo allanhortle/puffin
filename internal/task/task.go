@@ -69,6 +69,9 @@ type Manager struct {
 	checkMu    sync.Mutex
 	checking   map[int64]bool
 	checkSlots chan struct{}
+	// Where a check that asked the agent in its pane waits for the reading,
+	// by task, under checkMu.
+	reports map[int64]chan reading
 }
 
 // Every connection to the remote costs seconds before any work is done, so
@@ -78,7 +81,8 @@ const baseFresh = 5 * time.Minute
 
 func New(cfg config.Config, st *store.Store, tm tmux.Client) *Manager {
 	return &Manager{cfg: cfg, store: st, tmux: tm, fetched: map[string]time.Time{},
-		checking: map[int64]bool{}, checkSlots: make(chan struct{}, checksAtOnce)}
+		checking: map[int64]bool{}, checkSlots: make(chan struct{}, checksAtOnce),
+		reports: map[int64]chan reading{}}
 }
 
 // Scan looks one level into each configured root for clones and records them.
@@ -740,13 +744,24 @@ func (m *Manager) openWindow(ctx context.Context, t store.Task, w store.Worktree
 // a reboot, with a window for each worktree. Agents start without a prompt:
 // what they were asked is in their own history.
 func (m *Manager) Ensure(ctx context.Context, slug string) (store.Task, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t, err := m.store.Task(ctx, slug)
-	if err != nil {
-		return store.Task{}, fmt.Errorf("%q: %w", slug, err)
+	t, err := func() (store.Task, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		t, err := m.store.Task(ctx, slug)
+		if err != nil {
+			return store.Task{}, fmt.Errorf("%q: %w", slug, err)
+		}
+		return t, m.ensure(ctx, t)
+	}()
+	// Going to a routine is reading it: its report is what the session
+	// shows. News is new until then, and again when a check finds more.
+	if err == nil && t.Routine != nil && t.Routine.New() {
+		if err := m.store.SeeRoutine(ctx, t.ID, time.Now()); err != nil {
+			return t, err
+		}
+		m.syncSoon(ctx)
 	}
-	return t, m.ensure(ctx, t)
+	return t, err
 }
 
 func (m *Manager) ensure(ctx context.Context, t store.Task) error {

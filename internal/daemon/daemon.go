@@ -138,6 +138,7 @@ func Run(ctx context.Context, opts Options) error {
 	mux.HandleFunc("POST "+api.RoutinesPath, d.newRoutine)
 	mux.HandleFunc("POST "+api.ReadyPath, d.routineReady)
 	mux.HandleFunc("POST "+api.CheckPath, d.check)
+	mux.HandleFunc("POST "+api.ReportPath, d.report)
 	server := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
@@ -395,6 +396,16 @@ func (d *daemon) routineReady(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := d.tasks.RoutineReady(r.Context(), req)
+	answer(w, t, err)
+}
+
+func (d *daemon) report(w http.ResponseWriter, r *http.Request) {
+	var req api.RoutineReport
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		reply(w, http.StatusBadRequest, api.Error{Error: err.Error()})
+		return
+	}
+	t, err := d.tasks.Report(r.Context(), req)
 	answer(w, t, err)
 }
 

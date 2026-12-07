@@ -40,7 +40,7 @@ type Config struct {
 	NamePrompt string `yaml:"name_prompt"`
 	// The flag that starts the agent's conversation under an id of puffin's
 	// choosing, and the one that carries on the conversation with that id. A
-	// routine needs both: its checks are copies of the conversation that set
+	// routine needs both: its checks carry on the conversation that set
 	// it up.
 	AgentSessionFlag  string `yaml:"agent_session_flag"`
 	AgentResumeIDFlag string `yaml:"agent_resume_id_flag"`
@@ -196,7 +196,7 @@ func Load(path string) (Config, error) {
 // settings, hooks, tools or MCP servers, and keeps no record of having asked.
 // The flags are in this order because --allowedTools takes every word after
 // it, up to the next flag, as a tool.
-const DefaultRoutineCommand = `claude -p --resume "$PUFFIN_SESSION" --fork-session --no-session-persistence --output-format json --allowedTools "$PUFFIN_TOOLS" --json-schema "$PUFFIN_SCHEMA" "$PUFFIN_PROMPT"`
+const DefaultRoutineCommand = `claude -p --resume "$PUFFIN_SESSION" --output-format json --allowedTools "$PUFFIN_TOOLS" --json-schema "$PUFFIN_SCHEMA" "$PUFFIN_PROMPT"`
 
 const DefaultRoutinePrompt = `This task is a routine: something to keep an eye on, read again and again.
 puffin will come back to this conversation whenever the last reading has gone

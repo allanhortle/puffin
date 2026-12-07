@@ -46,6 +46,8 @@ type TaskChange struct {
 	Author string `json:"author,omitempty"`
 	// The commit it is on, once it has a pull request.
 	HeadSHA string `json:"head_sha,omitempty"`
+	// When it took the status it has now.
+	StatusAt string `json:"status_at,omitempty"`
 }
 
 type Task struct {
@@ -188,7 +190,8 @@ func (s *Store) loggedChanges(ctx context.Context, task int64) ([]TaskChange, er
 		SELECT r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
 		       coalesce(json_extract(c.snapshot, '$.unresolved'), 0), c.is_draft,
 		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END,
-		       coalesce(json_extract(c.snapshot, '$.head_sha'), '')
+		       coalesce(json_extract(c.snapshot, '$.head_sha'), ''),
+		       coalesce((SELECT max(e.at) FROM event e WHERE e.change_id = c.id AND e.kind = 'status'), '')
 		FROM change c JOIN repo r ON r.id = c.repo_id
 		WHERE c.id IN (SELECT change_id FROM event WHERE task_id = ? AND change_id IS NOT NULL)
 		ORDER BY c.id`, task)
@@ -200,7 +203,7 @@ func (s *Store) loggedChanges(ctx context.Context, task int64) ([]TaskChange, er
 	for rows.Next() {
 		var c TaskChange
 		if err := rows.Scan(&c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
-			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA); err != nil {
+			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA, &c.StatusAt); err != nil {
 			return nil, err
 		}
 		changes = append(changes, c)
@@ -298,7 +301,8 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		SELECT c.task_id, r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
 		       coalesce(json_extract(c.snapshot, '$.unresolved'), 0), c.is_draft,
 		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END,
-		       coalesce(json_extract(c.snapshot, '$.head_sha'), '')
+		       coalesce(json_extract(c.snapshot, '$.head_sha'), ''),
+		       coalesce((SELECT max(e.at) FROM event e WHERE e.change_id = c.id AND e.kind = 'status'), '')
 		FROM change c JOIN repo r ON r.id = c.repo_id
 		WHERE c.task_id IS NOT NULL ORDER BY c.id`)
 	if err != nil {
@@ -309,7 +313,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		var task int64
 		var c TaskChange
 		if err := changes.Scan(&task, &c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
-			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA); err != nil {
+			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA, &c.StatusAt); err != nil {
 			return nil, err
 		}
 		if t := byID[task]; t != nil {

@@ -79,7 +79,7 @@ The status words:
 |                 | `conflict`         | It conflicts with its base.                     |
 |                 | `review`           | A review is asked of you.                       |
 |                 | `changes`          | A reviewer requested changes, and has not been asked to look again. |
-|                 | `commented`        | A reviewer only commented on the commit it is on now, and is not asked again. |
+|                 | `comments`         | A reviewer only commented on the commit it is on now, and is not asked again. Or it is out for review with a thread still open. |
 | Someone else's  | `review`           | A review is asked of you.                       |
 |                 | `waiting`          | Out with a reviewer.                            |
 |                 | `updated`          | The author pushed since you reviewed.           |
@@ -88,10 +88,11 @@ The status words:
 |                 | `explore`          | A task with no worktree.                        |
 |                 | `here`             | Adhoc tasks that have no syncronised state      |
 |                 | `merged`, `closed` | Finished.                                       |
+| Any task        | `snoozed`          | You snoozed it and nothing has moved since.     |
 | A routine       | `new`              | A check found news you have not read.           |
 |                 | `checking`         | It is being read now.                           |
 |                 | `broken`           | The last check failed.                          |
-|                 | `quiet`            | Nothing new.                                    |
+|                 | `quiet`            | Nothing new, or news you have opened.           |
 |                 | `setup`            | Its agent has not said it is ready.             |
 
 A row is waiting on you in three cases:
@@ -122,16 +123,24 @@ Nothing runs on a clock. A reading stays fresh for the routine's `--ttl`
 every routine whose reading is older than that read again:
 
 1. The row says `checking`, and the picker opens without waiting.
-2. The daemon runs `routine_command` in the routine's directory. By default
-   that resumes a copy of the agent's conversation with `claude -p`, allowed
-   only the tools it named, and asks it to check again.
-3. The agent answers with whether there is news, a headline and a report, and
-   the picker redraws the row.
+2. If the routine's agent is sitting idle in its session, the daemon types
+   the check into its pane. The agent takes the reading where you can see
+   it, and hands it over with `puffin routine --report`. It asks for
+   permission as it would for you, so allow that command and the tools a
+   check uses, or it waits for you with `?` on its row.
+3. If the agent is there and busy, nothing is checked. The reading stays
+   stale and is asked for again the next time you open the picker.
+4. With no agent running in its session, the daemon runs `routine_command`
+   in the routine's directory. By default that carries the agent's own
+   conversation on with `claude -p --resume`, allowed only the tools it
+   named, and asks it to check again.
+5. Either way the answer is whether there is news, a headline and a report,
+   and the picker redraws the row.
 
 A routine with news is marked `▲ new` at the top of the list. Its session
-shows the report beside the agent, so you can ask about it. `puffin snooze`,
-or ctrl-x in the picker, says you have read it, and it goes back to `quiet`
-at the bottom until a check finds something else. While you are not looking
+shows the report beside the agent, so you can ask about it. Going to it
+is reading it: it goes back to `quiet` at the bottom until a check finds
+something else. While you are not looking
 at the list, nothing is checked and nothing is spent.
 
 | Command                         | What it does                                                         |
@@ -140,9 +149,12 @@ at the list, nothing is checked and nothing is spent.
 | `puffin reading [NAME]`         | Prints a routine's last reading. `--follow` keeps it on screen.      |
 | `puffin routine --ready --tools "…"` | Changes what a routine's checks may use. `--ttl` changes how long a reading stays fresh. |
 
-Each check is a copy of the conversation as it stands, and the copy is thrown
-away. What a check learns it keeps in `readings.md`. Anything you tell the
-agent in its session, such as a new threshold, is in the next check's copy.
+Every check is a turn in the routine's one conversation, never a copy of it,
+so what a check did is there to read: scroll up in its pane, or resume the
+conversation. Anything you tell the agent in its session, such as a new
+threshold, is there for the next check. The conversation grows by a turn
+each time, so compact it now and then; `readings.md` is what a check relies
+on from one to the next.
 
 ## Reviewing a pull request
 
@@ -228,16 +240,18 @@ approval.
 
 | Command                    | What it does                                                                                                                    |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `puffin tasks [NAME]`      | Lists every task as the picker does: status, name, author, title. With a name, prints that task with its worktrees and pull requests. |
-| `puffin tasks --since WHEN` | Lists the tasks something has happened to since then, finished and swept ones too. `WHEN` is `today`, `yesterday`, a date, or `3d` or `12h`. `--today` is short for `--since today`. |
-| `puffin tasks --mine`, `--others` | Lists only your own work, or only other people's pull requests that you have a task to review. Works with `--since` and `--state`. |
-| `puffin tasks --state STATE` | Lists only the tasks in a state: the word a row starts with, such as `merged` or `review`, or `open`, `done` or `discarded`. Several with commas. Works with `--since`. |
+| `puffin list [NAME]`       | Lists your tasks and the reviews asked of you as the picker does: status, name, author, title. With a name, prints that task with its worktrees and pull requests. `--json` prints the tasks for other tools. |
+| `puffin list -l`, `--detail` | Swaps the title for the pull request that speaks for the row, how long it has had its status, and who it is with: who is asked for a review, who approved, who wants changes, and whether checks are failing. `nobody asked` in red is a pull request out for review with no reviewer. |
+| `puffin list --state STATE` | Lists only the rows in a state: the word a row starts with, such as `waiting` or `review`, or `open`, `done` or `discarded`. Several with commas. `puffin list --state review` is everything waiting on your review. |
+| `puffin list --mine`, `--others` | Lists only your own work, or only other people's pull requests. |
+| `puffin list --since WHEN` | Lists the tasks something has happened to since then, finished and swept ones too. `WHEN` is `today`, `yesterday`, a date, or `3d` or `12h` ago. `--today` is `--since today`. |
+| `puffin list --prs`        | Lists a row for every pull request the daemon holds instead of a row a task, whether or not a task has it. Takes `--state`, `--mine` and `--others`. With `--json` it prints everything the daemon holds. |
 | `puffin switch NAME`       | Goes to a task's session, rebuilding it if it has gone.                                                                         |
 | `puffin rename [NAME] NEW` | Renames a task and its session. The directory and branches keep their names.                                                    |
 | `puffin close [NAME]`      | Removes a task's worktrees, session and directory. A worktree with uncommitted work stops it unless you pass `--force`.         |
 | `puffin sweep`             | Closes every task whose pull requests have all merged or closed.                                                                |
 | `puffin reopen [NAME]`     | Keeps a task open after its pull requests have merged, because there is more to do. A swept task comes back with its worktrees. |
-| `puffin snooze [NAME]`     | Puts a task at the bottom of the list, greyed, until something about it moves: a status, a thread, a push, or its agent. `--off` wakes it now. In the picker, ctrl-x snoozes or wakes the row. For a routine it says its news is read. |
+| `puffin snooze [NAME]`     | Puts a task at the bottom of the list, greyed, until something about it moves: a status, a thread, a push, or its agent. `--off` wakes it now. In the picker, ctrl-x snoozes or wakes the row. A routine is not snoozed. |
 
 `puffin help` lists every command.
 

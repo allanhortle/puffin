@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/allanhortle/puffin/internal/git"
 	"github.com/allanhortle/puffin/internal/run"
@@ -215,6 +216,8 @@ const (
 	// What the agent in a window is doing: working, waiting or done. Set by
 	// the agent's own hooks, and read back live; it is never stored.
 	AgentOption = "@puffin_agent"
+	// The pane that agent is in, so it can be spoken to.
+	AgentPaneOption = "@puffin_agent_pane"
 	// What a session shows in front of its name, already styled: its task's
 	// pull request letter, then the most pressing of its windows' agents.
 	StatusOption   = "@puffin_status"
@@ -339,11 +342,62 @@ func (c Client) WorktreeWindows(ctx context.Context) (map[string]string, error) 
 // SetAgent records what the agent in a pane's window is doing. An empty
 // state clears it.
 func (c Client) SetAgent(ctx context.Context, pane, state string) error {
-	args := []string{"set-option", "-w", "-t", pane, AgentOption, state}
+	args := []string{"set-option", "-w", "-t", pane, AgentOption, state, ";",
+		"set-option", "-w", "-t", pane, AgentPaneOption, pane}
 	if state == "" {
-		args = []string{"set-option", "-uw", "-t", pane, AgentOption}
+		args = []string{"set-option", "-uw", "-t", pane, AgentOption, ";",
+			"set-option", "-uw", "-t", pane, AgentPaneOption}
 	}
 	_, err := c.Run(ctx, args...)
+	return err
+}
+
+// Pane is one pane of a session.
+type Pane struct {
+	ID      string
+	Command string // what is running in it now
+	// What the agent in it last said it was doing, if one has reported from
+	// this pane.
+	Agent string
+}
+
+// Panes is every pane of a session. A session that is not there is an error.
+func (c Client) Panes(ctx context.Context, session string) ([]Pane, error) {
+	out, err := c.Run(ctx, "list-panes", "-s", "-t", exact(session)+":", "-F",
+		"#{pane_id}\t#{"+AgentPaneOption+"}\t#{"+AgentOption+"}\t#{pane_current_command}")
+	if err != nil {
+		return nil, err
+	}
+	var found []Pane
+	for _, line := range lines(out) {
+		f := strings.Split(line, "\t")
+		if len(f) != 4 || f[0] == "" {
+			continue
+		}
+		p := Pane{ID: f[0], Command: f[3]}
+		if f[0] == f[1] {
+			p.Agent = f[2]
+		}
+		found = append(found, p)
+	}
+	return found, nil
+}
+
+// Say types a message to the agent in a pane and sends it. The message is
+// one line: a newline would send it early. The pause lets the agent take the
+// text in before the key that sends it, which it otherwise reads as part of
+// a paste.
+func (c Client) Say(ctx context.Context, pane, message string) error {
+	message = strings.Join(strings.Fields(message), " ")
+	if _, err := c.Run(ctx, "send-keys", "-t", pane, "-l", message); err != nil {
+		return err
+	}
+	select {
+	case <-time.After(300 * time.Millisecond):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	_, err := c.Run(ctx, "send-keys", "-t", pane, "Enter")
 	return err
 }
 
