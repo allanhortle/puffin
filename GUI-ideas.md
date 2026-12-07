@@ -96,3 +96,38 @@ What would have shaped a backend:
   agents and unread; none reads a status pill.
 
 Dropped because the look is cmux's to decide, not because anything failed.
+
+## Rex, tried and dropped
+
+Rex is a terminal on libghostty with its own multiplexer: a server holding
+sessions, windows (tabs) and blocks (panes), driven by a `rex` CLI and Lua.
+Spiked on 2026-12-08 against 1.0.1 as a second backend in place of tmux.
+
+| puffin needs | Rex 1.0.1 |
+|---|---|
+| A session with windows and panes | `rex new LABEL --cwd --env --window --json`, `rex window new`, `rex split -b BLOCK --split below --ratio 30 -c DIR` |
+| To type into a pane and read it | `rex send` then `rex send-key enter`; `rex capture --trim` |
+| To know which pane it is in | `REX_BLOCK`, as `TMUX_PANE` |
+| A status on the row | OSC 7501 written to the pane's tty by any process: `state`, `app`, `title`, `msg`, `progress` |
+| Order by rank | `session.move` with `before_session_id` |
+| To switch the window | `client.perform` with `session.select` |
+| The picker | A Lua action calling `rex.ui.pick`: title, subtitle, a word at the far end, an icon |
+| Push instead of polling | `rex events --json` |
+
+Unlike cmux, any process of the same user may connect to the socket.
+
+What would have shaped a backend:
+
+- **No options on a session.** Labels and env only, so Rex's ids would be
+  stored in puffin's database.
+- **Switching from outside needs Remote Control** turned on in the app's
+  settings.
+- **The sidebar is Rex's.** No plugin, theme or Lua call draws into it. A row's
+  icon follows the status record's `app`; the text is the label and one
+  message.
+- **A server outlives the app that started it.** After an update the old
+  server kept running from a deleted binary and could open no terminals until
+  it was stopped. Its sessions did not come back under the new one.
+
+Dropped because the sidebar is a list of tabs under session headings, one row
+per tab, where puffin needs the session to be the row.
