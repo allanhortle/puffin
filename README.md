@@ -253,7 +253,8 @@ approval.
 | `puffin reopen [NAME]`     | Keeps a task open after its pull requests have merged, because there is more to do. A swept task comes back with its worktrees. |
 | `puffin snooze [NAME]`     | Puts a task at the bottom of the list, greyed, until something about it moves: a status, a thread, a push, or its agent. `--off` wakes it now. In the picker, ctrl-x snoozes or wakes the row. A routine is not snoozed. |
 
-`puffin help` lists every command.
+`puffin --help` lists every command under a heading, and `puffin list --help`,
+or any other command with `--help`, says what it does and takes.
 
 ## The daemon
 

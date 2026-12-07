@@ -40,11 +40,8 @@ const (
 
 // read shows a pull request's title, who is on it, how big it is, and its
 // description, rendered: what to know before reading the diff.
-func read(args []string) error {
-	flags, rest, err := parse(args)
-	if err != nil {
-		return err
-	}
+func read(flags flagMap, rest []string) error {
+	var err error
 	// Pictures are off unless asked for. Inside tmux they are drawn past it,
 	// straight to the terminal, and that is too broken to be the default:
 	// they land in the wrong place and a redraw loses them.

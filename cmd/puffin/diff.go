@@ -34,11 +34,8 @@ type origin struct {
 // diff shows a pull request's changes in hunk. A pull request I have
 // reviewed opens on what its author changed since, because reading the whole
 // of a large one again to find that is the cost of reviewing it twice.
-func diff(args []string) error {
-	flags, rest, err := parse(args, "--since")
-	if err != nil {
-		return err
-	}
+func diff(flags flagMap, rest []string) error {
+	var err error
 	target := ""
 	if len(rest) > 0 {
 		target = rest[0]

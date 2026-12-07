@@ -189,11 +189,8 @@ func postNotes(h github.History, notes []github.Note, oldLines bool) error {
 
 // approve approves a pull request, and with it submits whatever notes are
 // waiting in my pending review.
-func approve(args []string) error {
-	flags, rest, err := parse(args, "-m", "--message")
-	if err != nil {
-		return err
-	}
+func approve(flags flagMap, rest []string) error {
+	var err error
 	target := ""
 	if len(rest) > 0 {
 		target = rest[0]
@@ -204,7 +201,7 @@ func approve(args []string) error {
 	if err != nil {
 		return err
 	}
-	body := last(append(flags["-m"], flags["--message"]...))
+	body := last(flags["--message"])
 	done, err := github.New().Approve(ctx, repo, number, body)
 	if err != nil {
 		return err

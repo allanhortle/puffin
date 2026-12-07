@@ -25,11 +25,8 @@ const hunkLines = 4
 
 // comments lists what has been said on a pull request: the conversation
 // under it, then each thread on its diff with the lines it is about.
-func comments(args []string) error {
-	flags, rest, err := parse(args)
-	if err != nil {
-		return err
-	}
+func comments(flags flagMap, rest []string) error {
+	var err error
 	_, unresolved := flags["--unresolved"]
 	_, all := flags["--all"]
 	target := ""

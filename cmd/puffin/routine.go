@@ -29,11 +29,8 @@ const routineInterval = 2 * time.Second
 // routine makes a routine, or with --ready is its agent saying it is set up,
 // with --report is its agent handing over a reading, or with --check reads
 // one now.
-func routine(args []string) error {
-	flags, rest, err := parse(args, "--ttl", "--name", "--tools", "--headline", "--task", "--body")
-	if err != nil {
-		return err
-	}
+func routine(flags flagMap, rest []string) error {
+	var err error
 	_, ready := flags["--ready"]
 	_, check := flags["--check"]
 	_, report := flags["--report"]
@@ -109,11 +106,8 @@ func routine(args []string) error {
 
 // reading shows a routine's last reading, and with --follow goes on showing
 // it as it changes.
-func reading(args []string) error {
-	flags, rest, err := parse(args)
-	if err != nil {
-		return err
-	}
+func reading(flags flagMap, rest []string) error {
+	var err error
 	slug := ""
 	if len(rest) > 0 {
 		slug = rest[0]

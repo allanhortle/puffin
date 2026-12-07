@@ -83,11 +83,8 @@ func rowsOf(es []entry) []pickRow {
 
 // list is every way of looking at what puffin holds: the picker's list, the
 // same with who each row is with, one task in full, or a row a pull request.
-func list(args []string) error {
-	flags, rest, err := parse(args, "--since", "--state")
-	if err != nil {
-		return err
-	}
+func list(flags flagMap, rest []string) error {
+	var err error
 	has := func(names ...string) bool {
 		for _, name := range names {
 			if _, ok := flags[name]; ok {

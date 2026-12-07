@@ -35,117 +35,6 @@ import (
 
 const version = "0.0.1"
 
-const help = `puffin: tasks, worktrees and pull requests, in tmux
-
-  puffin new [prompt...]   make a task for the repository you are standing in, and an agent
-                           on the prompt. the repository's config says what kind: with
-                           "worktree: true" a branch and a worktree, otherwise a session
-                           in the clone itself, which is returned to if it already exists
-      -r, --repo REPO      a repository other than the one you are in; repeat it for a
-                           task across several, side by side under one agent
-      --bare               no worktree: an agent that can only read the repository
-      --name NAME          the task's name, instead of one made from the prompt
-      -e, --edit           write the prompt in $EDITOR
-  puffin attach REPO [prompt...]
-                           give a task a worktree of REPO, with its own window and agent
-      --task NAME          the task, instead of the one this tmux session belongs to
-      --branch BRANCH      the branch, instead of one named for the task
-      -e, --edit           write the prompt in $EDITOR
-  puffin pick              one list of your tasks and the reviews asked of you, whatever
-                           waits on you first. enter goes to it, starting a review if it is
-                           one; ctrl-o opens the pull request; ctrl-r refetches; ctrl-s sweeps;
-                           ctrl-x snoozes the task, or wakes it. opening it has every
-                           routine whose reading has gone stale read again, and the list
-                           redraws as each answers
-  puffin routine [what to watch...]
-                           make a routine: an agent told what to keep an eye on, which
-                           works out how with you and is then asked again each time you
-                           open the list with its reading gone stale: in its pane when it
-                           is sitting idle there, or in the same conversation out of sight
-                           when its session is closed. news
-                           puts it at the top of the list until you go to it
-      --ttl 4h             how long a reading stays fresh: 30m, 4h, 1d
-      --name NAME          the routine's name, instead of one made from the prompt
-      -e, --edit           write what to watch in $EDITOR
-      --ready --tools "…"  for the routine's agent: it is set up, and its checks may use
-                           these tools and no others; --headline is its first reading
-      --check [NAME]       read it again now, whatever its age
-      --report --headline "…" --body "…" [--news]
-                           for the routine's agent: the reading it has just taken in its
-                           pane; --news says it is worth your attention
-  puffin reading [NAME]    a routine's last reading; --follow to keep showing it
-  puffin pr N              make, or return to, the task for a pull request: a worktree on its
-                           branch. one of yours to carry on with, or one to review, with an
-                           agent started on the review. OWNER/REPO#N if N alone is ambiguous
-  puffin here [PATH]       make a task that lives in any directory as it is, here or at PATH,
-                           git or not: a session and an agent. closing it leaves the directory
-      --name NAME          the task's name, instead of the directory's
-  puffin adopt [PATH]      make a task out of an existing worktree, here or at PATH, by
-                           moving it into the task as it stands
-      --name NAME          the task's name, instead of the branch's
-  puffin list [NAME]       your tasks and the reviews asked of you, as the picker lists
-                           them, or one task with its worktrees and pull requests
-      -l, --detail         a row's pull request, how long it has been as it is, and who
-                           it is with: asked, approved, wanting changes
-      --prs                a row for every pull request the daemon holds, instead of a
-                           row a task
-      --state STATE        only rows in a state: the word a row starts with, such as
-                           waiting or review, or open, done or discarded. several with
-                           commas
-      --mine, --others     only your own work, or only other people's pull requests
-      --since WHEN         the tasks something has happened to since then, finished ones
-                           too: today, yesterday, a date, or 3d or 12h ago. --today is
-                           --since today
-      --json               for other tools to read: the tasks, or with --prs everything
-                           the daemon holds
-  puffin switch NAME       go to a task's session, bringing it back if it has gone
-  puffin rename [NAME] NEW give a task and its session another name; the directory and
-                           branches keep theirs
-  puffin close [NAME]      remove a task's worktrees, session and directory
-      --force              even if a worktree has uncommitted work
-  puffin snooze [NAME]     put a task at the bottom of the list until something about it
-                           moves: a status, a thread, a push, or its agent
-      --off                wake it now
-  puffin sweep             close every task whose pull requests have all merged or closed
-  puffin reopen [NAME]     there is more to do on a task whose pull requests have all
-                           merged: keep it open until a new one opens. A swept task comes
-                           back with its worktrees, and its agents carry on where they were
-  puffin repos             the repositories found under the configured roots; --scan to look again
-
-  puffin start             start the daemon in the background, if it is not running
-  puffin stop              stop the daemon and clear the letters
-  puffin restart
-  puffin toggle            stop it if it is running, start it if it is not
-  puffin status            daemon health, last fetch, resolved windows; --json for the raw reply
-  puffin refresh           one poll cycle now; --force refetches even if nothing moved
-  puffin watch [target]    follow one pull request; target is a number, branch or worktree
-  puffin read [PR]         a pull request's title, people, size and description, rendered,
-                           with its pictures as links. PR is a number or link; nothing
-                           means this branch's
-      --pictures           draw the pictures in place, in Ghostty or kitty. unreliable
-                           inside tmux, and there is then no pager
-  puffin comments [PR]     what has been said on a pull request, rendered: the conversation,
-                           then each thread on the diff with the lines it is about
-      --unresolved         only the threads still open
-      --all                with what bots posted under it too
-  puffin diff [PR]         a pull request's changes, in hunk. one you have reviewed opens on
-                           what its author changed since, even across a rebase
-      --since WHERE        from somewhere else: base, reviewed, a version (v1, v2), a commit
-      --pick               choose where from in a list
-      --versions           list where it can be diffed from, and stop
-      --resolved           show the resolved threads on its lines too, not only the open ones
-  puffin approve [PR]      approve a pull request as it stands, and submit with it any notes
-                           waiting in your pending review. nothing means this branch's
-      -m, --message TEXT   what the review says
-  puffin stats             what the last week came to: merged, red builds, reviews, tasks
-      --days N             over the last N days; --json for the raw numbers
-  puffin open <target>     a pull request number, in the browser
-  puffin agent STATE       for an agent's hooks: say what the agent in this pane is doing.
-                           working, waiting, done, or off
-  puffin daemon            run the daemon in the foreground
-  puffin version
-`
-
 const (
 	// Nothing a client waits on is allowed to wait forever.
 	clientTimeout = 5 * time.Second
@@ -158,102 +47,6 @@ const (
 	// Where a click on a letter lands.
 	graphiteURL = "https://app.graphite.com"
 )
-
-func main() {
-	command := "help"
-	if len(os.Args) > 1 {
-		command = os.Args[1]
-	}
-	args := os.Args[min(2, len(os.Args)):]
-	flag := func(name string) bool { return len(args) > 0 && args[0] == name }
-	arg := ""
-	if len(args) > 0 {
-		arg = args[0]
-	}
-
-	var err error
-	switch command {
-	case "daemon":
-		err = runDaemon()
-	case "start":
-		err = start()
-	case "stop":
-		err = stop()
-	case "restart":
-		if err = stop(); err == nil {
-			err = start()
-		}
-	case "toggle":
-		if _, down := ping(); down == nil {
-			err = stop()
-		} else {
-			err = start()
-		}
-	case "new":
-		err = newTask(args)
-	case "attach":
-		err = attach(args)
-	case "list":
-		err = list(args)
-	case "pick":
-		err = pick(args)
-	case "review", "pr":
-		err = reviewCommand(arg)
-	case "switch":
-		err = switchTo(arg)
-	case "close":
-		err = closeTask(args)
-	case "reopen":
-		err = reopen(arg)
-	case "routine":
-		err = routine(args)
-	case "reading":
-		err = reading(args)
-	case "snooze":
-		err = snooze(args)
-	case "agent":
-		agent(arg) // never an error: it runs inside the agent's own hooks
-	case "here":
-		err = inPlace(args)
-	case "adopt":
-		err = adopt(args)
-	case "rename":
-		err = rename(args)
-	case "sweep":
-		err = sweep()
-	case "repos":
-		err = repos(flag("--scan"))
-	case "status":
-		err = status(flag("--json"))
-	case "refresh":
-		err = refresh(flag("--force"))
-	case "stats":
-		err = stats(args)
-	case "read":
-		err = read(args)
-	case "comments":
-		err = comments(args)
-	case "diff":
-		err = diff(args)
-	case "approve":
-		err = approve(args)
-	case "open":
-		err = open(arg)
-	case "watch":
-		err = watch(arg)
-	case "version", "--version":
-		fmt.Println(version)
-	case "help", "--help", "-h":
-		fmt.Print(help)
-	default:
-		fmt.Fprintf(os.Stderr, "puffin: unknown command %q\n\n%s", command, help)
-		os.Exit(2)
-	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "puffin:", err)
-		os.Exit(1)
-	}
-}
 
 func daemonClient() *client.Client { return client.New(paths.Socket()) }
 
@@ -505,11 +298,8 @@ func refresh(force bool) error {
 // prs lists my own pull requests, the ones needing something first. With
 // --json it is the interface other tools read instead of a state file.
 // stats prints what the log says about the last so many days.
-func stats(args []string) error {
-	flags, _, err := parse(args, "--days")
-	if err != nil {
-		return err
-	}
+func stats(flags flagMap, _ []string) error {
+	var err error
 	days := 7
 	if given := flags["--days"]; len(given) > 0 {
 		if days, err = strconv.Atoi(given[0]); err != nil || days < 1 {
@@ -741,36 +531,6 @@ func watchLine(p pr.PR, stack []int) string {
 	return strings.Join(parts, " ")
 }
 
-// parse splits arguments into flags and the rest. A flag named in valued
-// takes the argument after it; any other flag is a switch. Everything after
-// `--` is the rest.
-func parse(args []string, valued ...string) (map[string][]string, []string, error) {
-	takes := map[string]bool{}
-	for _, name := range valued {
-		takes[name] = true
-	}
-	flags := map[string][]string{}
-	var rest []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a == "--":
-			return flags, append(rest, args[i+1:]...), nil
-		case !strings.HasPrefix(a, "-") || a == "-":
-			rest = append(rest, a)
-		case takes[a]:
-			if i+1 == len(args) {
-				return nil, nil, fmt.Errorf("%s needs a value", a)
-			}
-			i++
-			flags[a] = append(flags[a], args[i])
-		default:
-			flags[a] = append(flags[a], "")
-		}
-	}
-	return flags, rest, nil
-}
-
 func last(values []string) string {
 	if len(values) == 0 {
 		return ""
@@ -814,11 +574,7 @@ func currentTask() (string, error) {
 	return tm.CurrentSession(ctx)
 }
 
-func wantsEditor(flags map[string][]string) bool {
-	_, short := flags["-e"]
-	_, long := flags["--edit"]
-	return short || long
-}
+func wantsEditor(flags flagMap) bool { return flags.on("--edit") }
 
 // edit opens the editor on a prompt and returns what was saved. A long
 // prompt, or one pasted from somewhere, has no business on a command line.
@@ -901,11 +657,8 @@ func standing() (api.RepoRef, bool) {
 	return api.RepoRef{Name: git.RepoName(ctx, info.CommonDir), Path: filepath.Dir(info.CommonDir)}, true
 }
 
-func newTask(args []string) error {
-	flags, rest, err := parse(args, "-r", "--repo", "--name")
-	if err != nil {
-		return err
-	}
+func newTask(flags flagMap, rest []string) error {
+	var err error
 	for _, old := range []string{"--attach", "--read"} {
 		if _, used := flags[old]; used {
 			return fmt.Errorf("%s is gone: name a repository with -r, and add --bare for a task with no worktree", old)
@@ -921,7 +674,7 @@ func newTask(args []string) error {
 	// otherwise. Standing in none is not an error: the daemon falls back to
 	// the configured default, and to a bare task after that.
 	var repos []api.RepoRef
-	for _, name := range append(flags["-r"], flags["--repo"]...) {
+	for _, name := range flags["--repo"] {
 		if name != "." {
 			repos = append(repos, api.RepoRef{Name: name})
 			continue
@@ -957,11 +710,8 @@ func newTask(args []string) error {
 	return goTo(t.Slug)
 }
 
-func attach(args []string) error {
-	flags, rest, err := parse(args, "--task", "--branch")
-	if err != nil {
-		return err
-	}
+func attach(flags flagMap, rest []string) error {
+	var err error
 	if len(rest) == 0 {
 		return errors.New("attach needs a repository")
 	}
@@ -1233,11 +983,8 @@ func pickLines() ([]string, error) {
 // pick is the one list, in a finder. Enter goes to a task, or starts the
 // review of a pull request and goes to that. ctrl-o opens the pull request
 // in the browser instead, and ctrl-r asks GitHub again.
-func pick(args []string) error {
-	flags, _, err := parse(args)
-	if err != nil {
-		return err
-	}
+func pick(flags flagMap, _ []string) error {
+	var err error
 	colourful = os.Getenv("NO_COLOR") == "" // fzf reads the colours, whatever stdout is
 	_, list := flags["--list"]
 	if !list {
@@ -1375,11 +1122,8 @@ func switchTo(slug string) error {
 	return goTo(slug)
 }
 
-func closeTask(args []string) error {
-	flags, rest, err := parse(args)
-	if err != nil {
-		return err
-	}
+func closeTask(flags flagMap, rest []string) error {
+	var err error
 	slug := ""
 	if len(rest) > 0 {
 		slug = rest[0]
@@ -1464,11 +1208,8 @@ func touchedGitHub(input []byte) bool {
 	return githubCommand.MatchString(hook.ToolInput.Command)
 }
 
-func inPlace(args []string) error {
-	flags, rest, err := parse(args, "--name")
-	if err != nil {
-		return err
-	}
+func inPlace(flags flagMap, rest []string) error {
+	var err error
 	path := "."
 	if len(rest) > 0 {
 		path = rest[0]
@@ -1487,11 +1228,8 @@ func inPlace(args []string) error {
 	return goTo(t.Slug)
 }
 
-func adopt(args []string) error {
-	flags, rest, err := parse(args, "--name")
-	if err != nil {
-		return err
-	}
+func adopt(flags flagMap, rest []string) error {
+	var err error
 	path := "."
 	if len(rest) > 0 {
 		path = rest[0]
@@ -1536,11 +1274,8 @@ func rename(args []string) error {
 
 // snooze puts a task to the bottom of the list. It stays there until
 // something about it moves: a status, a thread, a push, or its agent.
-func snooze(args []string) error {
-	flags, rest, err := parse(args, "--row")
-	if err != nil {
-		return err
-	}
+func snooze(flags flagMap, rest []string) error {
+	var err error
 	slug := ""
 	if len(rest) > 0 {
 		slug = rest[0]
