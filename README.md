@@ -1,21 +1,69 @@
 # puffin
 
-puffin is a PR-first workflow for tmux.
+puffin is a coding 'macro loop'.
 
-Instead of organising your work around agents, puffin organises it around
-pull requests: the ones you created, and the ones you have been asked to
-review. It gives you a unified view of all the things you need to pay
-attention to, and lets you jump quickly to the next thing that requires your
-attention.
+In real-time strategy games, a macro loop is a short round you repeat every
+half a minute: look at everything you own, restart whatever has gone idle,
+and go back to the fight.
 
-When you create a new task, puffin gives it a tmux session, git worktrees and
-an agent, and keeps track of its state all the way from draft to merged.
+puffin is that round for work done with agents in tmux. It keeps your tasks,
+the reviews asked of you and the things you are watching in one fzf list, with
+whatever is waiting on you at the top.
 
-When someone requests a review from you, puffin adds it to your task list
-just like your other work, so it's ready for you to explore the code or ask
-an agent about.
+## The task loop
 
-## Starting a task
+A task is a piece of work: a tmux session, git worktrees and an agent, kept
+track of from the first prompt to merged. The loop is:
+
+1. Open the list.
+2. Choose the top item.
+3. Answer an agent question, do some code review, check a routines metric.
+4. Repeat
+
+### The list
+
+`prefix Space` opens `puffin pick`, a fuzzy finder over everything open.
+
+- **`▲`** marks a row that is waiting on you.
+- **Agent states** are `~` while it is working, `?` when it is asking you
+  something, and `•` when it has finished its turn.
+
+| Key      | What it does                                                             |
+| -------- | ------------------------------------------------------------------------ |
+| `enter`  | Opens or creates a session for the task.                                 |
+| `ctrl-o` | Opens the tasks's pull request in the browser.                           |
+| `ctrl-r` | Refetches from GitHub.                                                   |
+| `ctrl-s` | Sweeps: closes every task whose pull requests have all merged or closed. |
+| `ctrl-x` | Snoozes the task, or wakes it.                                           |
+
+A row is waiting on you in four cases:
+
+- Its bottom pull request is failing, conflicted, blocked on you, has changes requested, or has a reviewer's comments to answer.
+- A review is asked of you and no agent is working on it.
+- Its agent is asking you something.
+- It is a routine with news you have not read, or whose last check failed.
+
+The status words for your own work:
+
+| Whose           | Word               | Meaning                                                                                                                         |
+| --------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| Yours           | `ready`            | Nothing is in the way of merging.                                                                                               |
+|                 | `draft`            | Ready, and still a draft.                                                                                                       |
+|                 | `building`         | Checks are running.                                                                                                             |
+|                 | `queued`           | In the merge queue.                                                                                                             |
+|                 | `blocked`          | Held up on you.                                                                                                                 |
+|                 | `failing`          | A check failed.                                                                                                                 |
+|                 | `conflict`         | It conflicts with its base.                                                                                                     |
+|                 | `waiting`          | Out with a reviewer.                                                                                                            |
+|                 | `changes`          | A reviewer requested changes, and has not been asked to look again.                                                             |
+|                 | `comments`         | A reviewer only commented on the commit it is on now, and is not asked again. Or it is out for review with a thread still open. |
+| No pull request | `local`            | A branch that has no pull request yet.                                                                                          |
+|                 | `explore`          | A task with no worktree.                                                                                                        |
+|                 | `here`             | A task that lives in a directory as it is, with no state to follow.                                                             |
+|                 | `merged`, `closed` | Finished.                                                                                                                       |
+| Any task        | `snoozed`          | You snoozed it and nothing has moved since.                                                                                     |
+
+### Starting a task
 
 ```
 puffin new [-e] [prompt…]
@@ -55,112 +103,33 @@ Other ways to start:
 | `puffin adopt [PATH]` | A new task made from an existing worktree, which is moved into it as it stands.          |
 | `puffin here [PATH]`  | A session in any directory, git or not. Closing it leaves the directory alone.           |
 
-## Switching tasks
+### Putting a task down, and finishing one
 
-At the heart of the puffin workflow is a fuzzy finder for your current work. It's a list of your open prs and reviews.
-The list is sorted by state, and the things you need to act on now are at the top.
+| Command                    | What it does                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `puffin switch NAME`       | Goes to a task's session, rebuilding it if it has gone. It is what `enter` in the list does.                                                                             |
+| `puffin snooze [NAME]`     | Puts a task at the bottom of the list, greyed, until something about it moves: a status, a thread, a push, or its agent. `--off` wakes it now. A routine is not snoozed. |
+| `puffin sweep`             | Closes every task whose pull requests have all merged or closed.                                                                                                         |
+| `puffin close [NAME]`      | Removes a task's worktrees, session and directory. A worktree with uncommitted work stops it unless you pass `--force`.                                                  |
+| `puffin reopen [NAME]`     | Keeps a task open after its pull requests have merged, because there is more to do. A swept task comes back with its worktrees.                                          |
+| `puffin rename [NAME] NEW` | Renames a task and its session. The directory and branches keep their names.                                                                                             |
 
-`prefix Space` opens `puffin pick`, to show the list of tasks and reviews.
+## Reviewing other people's code
 
-- **`▲`** marks a row that is waiting on you.
-- **Agent states** are `~` while it working, `?` when it is asking you something,
-  and `•` when it has finished its turn.
+A review asked of you is in the same list as your own work, at the top
+until an agent is on it.
+`enter` on it, or `puffin pr N`, checks out its branch in a new task and
+starts an agent on `review_prompt` (`/code-review` by default).
 
-The status words:
+Its status words:
 
-| Whose           | Word               | Meaning                                         |
-| --------------- | ------------------ | ----------------------------------------------- |
-| Yours           | `ready`            | Nothing is in the way of merging.               |
-|                 | `draft`            | Ready, and still a draft.                       |
-|                 | `building`         | Checks are running.                             |
-|                 | `queued`           | In the merge queue.                             |
-|                 | `blocked`          | Held up on you.                                 |
-|                 | `failing`          | A check failed.                                 |
-|                 | `conflict`         | It conflicts with its base.                     |
-|                 | `review`           | A review is asked of you.                       |
-|                 | `changes`          | A reviewer requested changes, and has not been asked to look again. |
-|                 | `comments`         | A reviewer only commented on the commit it is on now, and is not asked again. Or it is out for review with a thread still open. |
-| Someone else's  | `review`           | A review is asked of you.                       |
-|                 | `waiting`          | Out with a reviewer.                            |
-|                 | `updated`          | The author pushed since you reviewed.           |
-|                 | `reviewed`         | You reviewed it and it is back with the author. |
-| No pull request | `local`            | A branch that has no pull request yet.          |
-|                 | `explore`          | A task with no worktree.                        |
-|                 | `here`             | Adhoc tasks that have no syncronised state      |
-|                 | `merged`, `closed` | Finished.                                       |
-| Any task        | `snoozed`          | You snoozed it and nothing has moved since.     |
-| A routine       | `new`              | A check found news you have not read.           |
-|                 | `checking`         | It is being read now.                           |
-|                 | `broken`           | The last check failed.                          |
-|                 | `quiet`            | Nothing new, or news you have opened.           |
-|                 | `setup`            | Its agent has not said it is ready.             |
+| Word       | Meaning                                         |
+| ---------- | ----------------------------------------------- |
+| `review`   | A review is asked of you.                       |
+| `reviewed` | You reviewed it and it is back with the author. |
+| `updated`  | The author pushed since you reviewed.           |
 
-A row is waiting on you in three cases:
-
-- Its bottom pull request is failing, conflicted, blocked on you, has changes requested, or has a reviewer's comments to answer.
-- A review is asked of you and no agent is working on it.
-- Its agent is asking you something.
-- It is a routine with news you have not read, or whose last check failed.
-
-## Routines
-
-A routine is a task that keeps an eye on something instead of changing
-something: a metric, a queue, a dashboard.
-
-```
-puffin routine [--ttl 4h] [-e] what to watch…
-```
-
-This makes a task with no repository and starts an agent on what you asked
-for. The agent works out with you how to get the data and what counts as
-news, writes that down in `routine.md`, starts a log in `readings.md`, and
-shows you the first reading. It then runs `puffin routine --ready --tools "…"`
-to say which tools a check may use. Approving that command is approving the
-list.
-
-Nothing runs on a clock. A reading stays fresh for the routine's `--ttl`
-(`routine_ttl` in the config, `1h` by default), and opening the picker has
-every routine whose reading is older than that read again:
-
-1. The row says `checking`, and the picker opens without waiting.
-2. If the routine's agent is sitting idle in its session, the daemon types
-   the check into its pane. The agent takes the reading where you can see
-   it, and hands it over with `puffin routine --report`. It asks for
-   permission as it would for you, so allow that command and the tools a
-   check uses, or it waits for you with `?` on its row.
-3. If the agent is there and busy, nothing is checked. The reading stays
-   stale and is asked for again the next time you open the picker.
-4. With no agent running in its session, the daemon runs `routine_command`
-   in the routine's directory. By default that carries the agent's own
-   conversation on with `claude -p --resume`, allowed only the tools it
-   named, and asks it to check again.
-5. Either way the answer is whether there is news, a headline and a report,
-   and the picker redraws the row.
-
-A routine with news is marked `▲ new` at the top of the list. Its session
-shows the report beside the agent, so you can ask about it. Going to it
-is reading it: it goes back to `quiet` at the bottom until a check finds
-something else. While you are not looking
-at the list, nothing is checked and nothing is spent.
-
-| Command                         | What it does                                                         |
-| ------------------------------- | -------------------------------------------------------------------- |
-| `puffin routine --check [NAME]` | Reads a routine again now, whatever its age.                         |
-| `puffin reading [NAME]`         | Prints a routine's last reading. `--follow` keeps it on screen.      |
-| `puffin routine --ready --tools "…"` | Changes what a routine's checks may use. `--ttl` changes how long a reading stays fresh. |
-
-Every check is a turn in the routine's one conversation, never a copy of it,
-so what a check did is there to read: scroll up in its pane, or resume the
-conversation. Anything you tell the agent in its session, such as a new
-threshold, is there for the next check. The conversation grows by a turn
-each time, so compact it now and then; `readings.md` is what a check relies
-on from one to the next.
-
-## Reviewing a pull request
-
-`puffin pr N` on someone else's pull request checks out its branch in a new
-task and starts an agent on `review_prompt` (`/code-review` by default). The
-commands below take a number or a link. With nothing, they use the pull
+The commands below take a number or a link. With nothing, they use the pull
 request of the branch you are on.
 
 ### `puffin read [PR]`
@@ -236,22 +205,81 @@ Approves the pull request at the commit it is on now. If you have a pending
 review, puffin submits that, so the notes from `puffin diff` go out with the
 approval.
 
-## Managing tasks
+## Routines
 
-| Command                    | What it does                                                                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `puffin list [NAME]`       | Lists your tasks and the reviews asked of you as the picker does: status, name, author, title. With a name, prints that task with its worktrees and pull requests. `--json` prints the tasks for other tools. |
-| `puffin list -l`, `--detail` | Swaps the title for the pull request that speaks for the row, how long it has had its status, and who it is with: who is asked for a review, who approved, who wants changes, and whether checks are failing. `nobody asked` in red is a pull request out for review with no reviewer. |
-| `puffin list --state STATE` | Lists only the rows in a state: the word a row starts with, such as `waiting` or `review`, or `open`, `done` or `discarded`. Several with commas. `puffin list --state review` is everything waiting on your review. |
-| `puffin list --mine`, `--others` | Lists only your own work, or only other people's pull requests. |
-| `puffin list --since WHEN` | Lists the tasks something has happened to since then, finished and swept ones too. `WHEN` is `today`, `yesterday`, a date, or `3d` or `12h` ago. `--today` is `--since today`. |
-| `puffin list --prs`        | Lists a row for every pull request the daemon holds instead of a row a task, whether or not a task has it. Takes `--state`, `--mine` and `--others`. With `--json` it prints everything the daemon holds. |
-| `puffin switch NAME`       | Goes to a task's session, rebuilding it if it has gone.                                                                         |
-| `puffin rename [NAME] NEW` | Renames a task and its session. The directory and branches keep their names.                                                    |
-| `puffin close [NAME]`      | Removes a task's worktrees, session and directory. A worktree with uncommitted work stops it unless you pass `--force`.         |
-| `puffin sweep`             | Closes every task whose pull requests have all merged or closed.                                                                |
-| `puffin reopen [NAME]`     | Keeps a task open after its pull requests have merged, because there is more to do. A swept task comes back with its worktrees. |
-| `puffin snooze [NAME]`     | Puts a task at the bottom of the list, greyed, until something about it moves: a status, a thread, a push, or its agent. `--off` wakes it now. In the picker, ctrl-x snoozes or wakes the row. A routine is not snoozed. |
+A routine is a task that keeps an eye on something instead of changing
+something: a metric, a queue, a dashboard.
+
+```
+puffin routine [--ttl 4h] [-e] what to watch…
+```
+
+This makes a task with no repository and starts an agent on what you asked
+for. The agent works out with you how to get the data and what counts as
+news, writes that down in `routine.md`, starts a log in `readings.md`, and
+shows you the first reading. It then runs `puffin routine --ready --tools "…"`
+to say which tools a check may use. Approving that command is approving the
+list.
+
+Nothing runs on a clock. A reading stays fresh for the routine's `--ttl`
+(`routine_ttl` in the config, `1h` by default), and opening the picker has
+every routine whose reading is older than that read again:
+
+1. The row says `checking`, and the picker opens without waiting.
+2. If the routine's agent is sitting idle in its session, the daemon types
+   the check into its pane. The agent takes the reading where you can see
+   it, and hands it over with `puffin routine --report`. It asks for
+   permission as it would for you, so allow that command and the tools a
+   check uses, or it waits for you with `?` on its row.
+3. If the agent is there and busy, nothing is checked. The reading stays
+   stale and is asked for again the next time you open the picker.
+4. With no agent running in its session, the daemon runs `routine_command`
+   in the routine's directory. By default that carries the agent's own
+   conversation on with `claude -p --resume`, allowed only the tools it
+   named, and asks it to check again.
+5. Either way the answer is whether there is news, a headline and a report,
+   and the picker redraws the row.
+
+A routine with news is marked `▲ new` at the top of the list. Its session
+shows the report beside the agent, so you can ask about it. Going to it is
+reading it: it goes back to `quiet` at the bottom until a check finds
+something else.
+
+| Word       | Meaning                               |
+| ---------- | ------------------------------------- |
+| `new`      | A check found news you have not read. |
+| `checking` | It is being read now.                 |
+| `broken`   | The last check failed.                |
+| `quiet`    | Nothing new, or news you have opened. |
+| `setup`    | Its agent has not said it is ready.   |
+
+| Command                              | What it does                                                                             |
+| ------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `puffin routine --check [NAME]`      | Reads a routine again now, whatever its age.                                             |
+| `puffin reading [NAME]`              | Prints a routine's last reading. `--follow` keeps it on screen.                          |
+| `puffin routine --ready --tools "…"` | Changes what a routine's checks may use. `--ttl` changes how long a reading stays fresh. |
+
+Every check is a turn in the routine's one conversation, never a copy of it,
+so what a check did is there to read: scroll up in its pane, or resume the
+conversation. Anything you tell the agent in its session, such as a new
+threshold, is there for the next check. The conversation grows by a turn
+each time, so compact it now and then; `readings.md` is what a check relies
+on from one to the next.
+
+## Lists and reports
+
+These print what the picker shows, and what happened over a day or a week.
+
+| Command                          | What it does                                                                                                                                                                                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `puffin list [NAME]`             | Lists your tasks and the reviews asked of you as the picker does: status, name, author, title. With a name, prints that task with its worktrees and pull requests. `--json` prints the tasks for other tools.                                                                          |
+| `puffin list -l`, `--detail`     | Swaps the title for the pull request that speaks for the row, how long it has had its status, and who it is with: who is asked for a review, who approved, who wants changes, and whether checks are failing. `nobody asked` in red is a pull request out for review with no reviewer. |
+| `puffin list --state STATE`      | Lists only the rows in a state: the word a row starts with, such as `waiting` or `review`, or `open`, `done` or `discarded`. Several with commas. `puffin list --state review` is everything waiting on your review.                                                                   |
+| `puffin list --mine`, `--others` | Lists only your own work, or only other people's pull requests.                                                                                                                                                                                                                        |
+| `puffin list --since WHEN`       | Lists the tasks something has happened to since then, finished and swept ones too. `WHEN` is `today`, `yesterday`, a date, or `3d` or `12h` ago. `--today` is `--since today`.                                                                                                         |
+| `puffin list --prs`              | Lists a row for every pull request the daemon holds instead of a row a task, whether or not a task has it. Takes `--state`, `--mine` and `--others`. With `--json` it prints everything the daemon holds.                                                                              |
+| `puffin stats`                   | Says what the last week came to: merged, red builds, reviews, tasks. `--days N` is another span, and `--json` the raw numbers.                                                                                                                                                         |
+| `puffin watch [TARGET]`          | Follows one pull request as it moves. `TARGET` is a number, branch or worktree, or nothing for this branch's.                                                                                                                                                                          |
 
 `puffin --help` lists every command under a heading, and `puffin list --help`,
 or any other command with `--help`, says what it does and takes.
@@ -310,6 +338,7 @@ every setting.
 
   A repository worked on in place is laid out the same way. A directory that
   is not a repository gets a single agent.
+
 - `panes: routine:` lays out a routine's window. Without it, that is
   `puffin reading --follow` beside the agent.
 - `routine_ttl`, `routine_prompt`, `routine_check_prompt` and
