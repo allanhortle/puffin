@@ -66,7 +66,7 @@ panes:
   # A routine's window. This is what it is without being said.
   # routine:
   #   - command: puffin reading --follow
-  #   - split: vertical
+  #   - split: horizontal
   #     command: <agent>
   #     focus: true
 

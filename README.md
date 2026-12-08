@@ -39,9 +39,11 @@ track of from the first prompt to merged. The loop is:
 A row is waiting on you in four cases:
 
 - Its bottom pull request is failing, conflicted, blocked on you, has changes requested, or has a reviewer's comments to answer.
-- A review is asked of you and no agent is working on it.
+- A review is asked of you.
 - Its agent is asking you something.
 - It is a routine with news you have not read, or whose last check failed.
+
+The first two give way while the task's agent is working: it is the agent's move until it stops.
 
 The status words for your own work:
 

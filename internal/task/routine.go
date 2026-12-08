@@ -141,7 +141,7 @@ func (m *Manager) routinePanes() []config.Pane {
 	}
 	return []config.Pane{
 		{Command: "puffin reading --follow"},
-		{Split: "vertical", Command: agentToken, Focus: true},
+		{Split: "horizontal", Command: agentToken, Focus: true},
 	}
 }
 

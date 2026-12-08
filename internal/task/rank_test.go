@@ -51,6 +51,9 @@ func TestAgentChangesWhoseMoveItIs(t *testing.T) {
 	updated := []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.ReviewUpdated}}
 	failing := []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.Failing}}
 	waiting := []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.WaitingReview}}
+	comments := []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.Commented}}
+	threads := []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.WaitingReview, Unresolved: 2}}
+	ready := []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.Ready}}
 	for name, c := range map[string]struct {
 		changes []store.TaskChange
 		agent   string
@@ -61,7 +64,11 @@ func TestAgentChangesWhoseMoveItIs(t *testing.T) {
 		"a pushed-since review an agent is on":  {updated, AgentWorking, Machine},
 		"a review whose agent has finished":     {review, AgentDone, Mine},
 		"a review whose agent is asking":        {review, AgentWaiting, Mine},
-		"my failing pull request, agent or not": {failing, AgentWorking, Mine},
+		"my failing pull request, agent on it":  {failing, AgentWorking, Machine},
+		"comments an agent is answering":        {comments, AgentWorking, Machine},
+		"comments whose agent has finished":     {comments, AgentDone, Mine},
+		"threads open while an agent works":     {threads, AgentWorking, Machine},
+		"ready to merge, agent or not":          {ready, AgentWorking, Ready},
 		"an agent asking outranks a quiet task": {waiting, AgentWaiting, Mine},
 	} {
 		got := Rank(store.Task{State: store.TaskOpen, Changes: c.changes, Agent: c.agent})
