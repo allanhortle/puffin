@@ -90,6 +90,7 @@ func Run(ctx context.Context, opts Options) error {
 		shutdown:  cancel,
 		ctx:       ctx,
 	}
+	tasks.Lookup = d.poller.lookup
 
 	var polling sync.WaitGroup
 	polling.Add(1)
@@ -447,7 +448,7 @@ func (d *daemon) review(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	q := r.URL.Query()
 	number, _ := strconv.Atoi(q.Get("number"))
-	t, err := d.tasks.Review(ctx, q.Get("repo"), number)
+	t, err := d.tasks.Review(ctx, q.Get("repo"), number, q.Get("split") != "")
 	finish(ctx, t, err)
 }
 

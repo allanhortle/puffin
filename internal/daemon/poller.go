@@ -485,6 +485,23 @@ func (p *poller) snapshot(ctx context.Context) (api.Poll, error) {
 	return poll, nil
 }
 
+// lookup asks GitHub for one pull request, whoever's it is and whether or
+// not it asks anything of me.
+func (p *poller) lookup(ctx context.Context, repo string, number int) (pr.PR, error) {
+	author, err := p.gh.Login(ctx)
+	if err != nil {
+		return pr.PR{}, err
+	}
+	found, err := p.gh.FetchWatched(ctx, author, []github.Ref{{Repo: repo, Number: number}})
+	if err != nil {
+		return pr.PR{}, err
+	}
+	if len(found) == 0 {
+		return pr.PR{}, fmt.Errorf("%s has no pull request #%d", repo, number)
+	}
+	return pr.Watched(found[0], found[0].Asks(author)), nil
+}
+
 // errNoMatch is a question the daemon understood and has no answer to.
 type errNoMatch string
 

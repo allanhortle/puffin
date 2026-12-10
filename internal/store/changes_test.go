@@ -130,3 +130,28 @@ func TestMeta(t *testing.T) {
 		}
 	}
 }
+
+// A pull request nobody asked me to review is held once I choose to, and a
+// second look at it is the same row.
+func TestSaveReview(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "puffin.db"))
+	p := pr.PR{Repo: "o/r", Number: 7, Head: "theirs", Base: "main", Author: "them", Title: "A draft",
+		State: "OPEN", IsDraft: true, Status: pr.ReviewRequested}
+	for _, title := range []string{"A draft", "A draft, renamed"} {
+		p.Title = title
+		if err := s.SaveReview(ctx, time.Now(), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held, err := s.Changes(ctx, RoleReviewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(held) != 1 || held[0].Number != 7 || held[0].Title != "A draft, renamed" {
+		t.Fatalf("held = %+v", held)
+	}
+	if mine, _ := s.Changes(ctx, RoleAuthor); len(mine) != 0 {
+		t.Errorf("it is not mine: %+v", mine)
+	}
+}

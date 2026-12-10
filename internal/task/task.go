@@ -59,6 +59,10 @@ type Manager struct {
 	store *store.Store
 	tmux  tmux.Client
 
+	// Lookup asks GitHub for a pull request nothing here holds. The daemon
+	// sets it; without it only what is held can be reviewed.
+	Lookup func(ctx context.Context, repo string, number int) (pr.PR, error)
+
 	// One change to tasks at a time. They are rare, and each one touches the
 	// database, the filesystem, git and tmux in turn.
 	mu sync.Mutex
@@ -363,8 +367,9 @@ func (m *Manager) New(ctx context.Context, req api.NewTask) (store.Task, error) 
 // Review makes a task from a pull request. For one asking for my review, that
 // is a worktree on its branch and an agent started on the review. For one of
 // my own, it is a worktree on its branch to carry on working in. Asked again
-// for the same pull request, it returns the task it already made.
-func (m *Manager) Review(ctx context.Context, repo string, number int) (store.Task, error) {
+// for the same pull request, it returns the task it already made, unless
+// asked to split: then the pull request leaves that task for one of its own.
+func (m *Manager) Review(ctx context.Context, repo string, number int, split bool) (store.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -375,9 +380,15 @@ func (m *Manager) Review(ctx context.Context, repo string, number int) (store.Ta
 	for _, t := range tasks {
 		for _, c := range t.Changes {
 			if c.Repo == repo && c.Number == number {
+				if split {
+					return m.split(ctx, t, c)
+				}
 				return t, m.ensure(ctx, t)
 			}
 		}
+	}
+	if split {
+		return store.Task{}, fmt.Errorf("%s#%d is in no task to split it from; `puffin pr %d` makes one for it", repo, number, number)
 	}
 
 	// One of my own is work to carry on with, not something to review.
@@ -402,7 +413,25 @@ func (m *Manager) Review(ctx context.Context, repo string, number int) (store.Ta
 		}
 	}
 	if found == nil {
-		return store.Task{}, fmt.Errorf("%s#%d is not asking for your review", repo, number)
+		// Nobody asked, which is no reason not to: a draft, or one that
+		// named somebody else. It is held from here on, and its task keeps
+		// it watched.
+		if m.Lookup == nil {
+			return store.Task{}, fmt.Errorf("%s#%d is not asking for your review", repo, number)
+		}
+		p, err := m.Lookup(ctx, repo, number)
+		if err != nil {
+			return store.Task{}, err
+		}
+		if p.State != "OPEN" {
+			return store.Task{}, fmt.Errorf("%s#%d is %s", repo, number, strings.ToLower(p.State))
+		}
+		if !strings.Contains(p.Head, ":") {
+			if err := m.store.SaveReview(ctx, time.Now(), p); err != nil {
+				return store.Task{}, err
+			}
+		}
+		found = &p
 	}
 	if strings.Contains(found.Head, ":") {
 		return store.Task{}, fmt.Errorf("%s#%d comes from a fork, which puffin cannot check out yet", repo, number)
@@ -428,6 +457,64 @@ func (m *Manager) Review(ctx context.Context, repo string, number int) (store.Ta
 		return t, err
 	}
 	return m.store.Task(ctx, slug)
+}
+
+// split gives one of a task's pull requests a task of its own: a fresh
+// worktree on its branch, with a new agent. The task it leaves keeps its
+// worktrees, its session and its agents' conversations.
+//
+// Only a pull request that stands alone can go. One stacked with another of
+// the task's is the same piece of work, and the next cycle would bring it
+// back. And a branch has one worktree, so the task must not be standing on it.
+func (m *Manager) split(ctx context.Context, t store.Task, c store.TaskChange) (store.Task, error) {
+	if err := splittable(t, c); err != nil {
+		return t, err
+	}
+	for _, w := range t.Worktrees {
+		if w.Repo.Name != c.Repo {
+			continue
+		}
+		on := w.Ref
+		if info := git.Inspect(ctx, w.Path); info != nil {
+			on = info.Branch
+		}
+		if on == c.Head {
+			return t, fmt.Errorf("%s has %s checked out in %s; put that worktree on another branch first", t.Slug, c.Head, filepath.Base(w.Path))
+		}
+	}
+	mine, err := m.store.Changes(ctx, store.RoleAuthor)
+	if err != nil {
+		return t, err
+	}
+	for _, p := range mine {
+		if p.Repo == c.Repo && p.Number == c.Number {
+			step(ctx, "splitting #%d off %s", c.Number, t.Slug)
+			// The new worktree claims the branch, and its pull request with it.
+			return m.resume(ctx, p)
+		}
+	}
+	return t, fmt.Errorf("%s#%d is not one of yours to carry on with", c.Repo, c.Number)
+}
+
+// splittable says why a pull request cannot leave its task, if it cannot.
+func splittable(t store.Task, c store.TaskChange) error {
+	if c.State != "OPEN" {
+		return fmt.Errorf("%s#%d is not open, so there is nothing to carry on with in a task of its own", c.Repo, c.Number)
+	}
+	others := 0
+	for _, o := range Live(t) {
+		if o.Repo == c.Repo && o.Head == c.Head {
+			continue
+		}
+		others++
+		if o.Repo == c.Repo && (o.Base == c.Head || c.Base == o.Head) {
+			return fmt.Errorf("#%d is stacked with %s in %s; a stack is one task", c.Number, o.Head, t.Slug)
+		}
+	}
+	if others == 0 {
+		return fmt.Errorf("#%d is all %s has; there is nothing to split it from", c.Number, t.Slug)
+	}
+	return nil
 }
 
 // resume makes a task for one of my own open pull requests: a worktree on its

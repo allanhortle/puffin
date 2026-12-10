@@ -176,6 +176,40 @@ func (s *Store) ApplyFetch(ctx context.Context, now time.Time, authored, reviews
 	return tx.Commit()
 }
 
+// SaveReview holds one pull request of somebody else's that no search
+// returned: one nobody asked me to review, that I am reviewing anyway. A
+// task then takes its branch, and from there it is watched as any other.
+func (s *Store) SaveReview(ctx context.Context, now time.Time, p pr.PR) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	repo, err := repoID(ctx, tx, p.Repo)
+	if err != nil {
+		return err
+	}
+	snapshot, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO change (repo_id, head_ref, base_ref, pr_number, role, author, title,
+		                    state, is_draft, status, snapshot, last_reviewed_sha, fetched_at)
+		VALUES (?, ?, ?, ?, 'reviewer', ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (repo_id, head_ref) DO UPDATE SET
+			base_ref = excluded.base_ref, pr_number = excluded.pr_number, role = excluded.role,
+			author = excluded.author, title = excluded.title, state = excluded.state,
+			is_draft = excluded.is_draft, status = excluded.status, snapshot = excluded.snapshot,
+			fetched_at = excluded.fetched_at, archived_at = NULL,
+			last_reviewed_sha = coalesce(excluded.last_reviewed_sha, last_reviewed_sha)`,
+		repo, p.Head, p.Base, p.Number, null(p.Author), p.Title,
+		p.State, p.IsDraft, p.Status, string(snapshot), null(p.ReviewedSHA), stamp(now)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // WatchedReviews is every pull request a review task owns: the ones that have
 // to be asked after by number, because once reviewed they are in no search.
 func (s *Store) WatchedReviews(ctx context.Context) ([]pr.PR, error) {

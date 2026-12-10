@@ -131,10 +131,14 @@ func (c *Client) Close(ctx context.Context, task string, force bool) error {
 	return c.send(ctx, api.ClosePath+"?"+q.Encode(), nil, nil)
 }
 
-// Review makes, or finds, the task for reviewing a pull request.
-func (c *Client) Review(ctx context.Context, repo string, number int) (store.Task, error) {
+// Review makes, or finds, the task for a pull request. With split, a pull
+// request that shares a task leaves it for one of its own.
+func (c *Client) Review(ctx context.Context, repo string, number int, split bool) (store.Task, error) {
 	var t store.Task
 	q := url.Values{"repo": {repo}, "number": {strconv.Itoa(number)}}
+	if split {
+		q.Set("split", "1")
+	}
 	return t, c.send(ctx, api.ReviewPath+"?"+q.Encode(), nil, &t)
 }
 

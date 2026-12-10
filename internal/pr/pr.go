@@ -50,7 +50,7 @@ type Label struct {
 	Colour string // a tmux colour name
 }
 
-var draft = Label{"draft", "D", "colour242"}
+var draft = Label{"draft", "D", "yellow"}
 
 var labels = map[string]Label{
 	Ready:    {"ready", "G", "green"},
@@ -63,7 +63,7 @@ var labels = map[string]Label{
 	Conflict:         {"conflict", "C", "red"},
 	ChangesRequested: {"changes", "R", "red"},
 	Commented:        {"comments", "R", "red"},
-	Queued:           {"queued", "Q", "yellow"},
+	Queued:           {"queued", "Q", "magenta"},
 	Merged:           {"merged", "M", "magenta"},
 	Closed:           {"closed", "X", "colour242"},
 	Unknown:          {"?", "?", "colour242"},

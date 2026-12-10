@@ -111,11 +111,13 @@ func TestOnlyTheBottomOfAStackSpeaks(t *testing.T) {
 	}
 }
 
-func TestATaskInPlaceSortsLast(t *testing.T) {
+func TestATaskInPlaceSortsUnderWhatMoves(t *testing.T) {
 	here := store.Task{State: store.TaskOpen, InPlace: true}
 	done := store.Task{State: store.TaskDone}
-	if Rank(here) <= Rank(done) {
-		t.Errorf("in place ranks %d, a finished task %d", Rank(here), Rank(done))
+	out := store.Task{State: store.TaskOpen, Changes: []store.TaskChange{{Number: 1, State: "OPEN", Status: pr.WaitingReview}}}
+	// Under what is still moving, and over what has finished, which is last.
+	if !Before(out, here) || !Before(here, done) {
+		t.Errorf("in place ranks %d, out for review %d, finished %d", Rank(here), Rank(out), Rank(done))
 	}
 	here.Agent = AgentDone
 	if Rank(here) != Standing {
@@ -196,5 +198,36 @@ func TestSnooze(t *testing.T) {
 	asked.State = store.TaskDone
 	if Rank(asked) != Finished {
 		t.Errorf("finished while snoozed, it ranks %d", Rank(asked))
+	}
+}
+
+func TestAGroupKeepsItsWordsTogether(t *testing.T) {
+	with := func(status string) store.Task {
+		return store.Task{State: store.TaskOpen, Changes: []store.TaskChange{{Number: 1, State: "OPEN", Status: status}}}
+	}
+	waiting, reviewed := with(pr.WaitingReview), with(pr.Reviewed)
+	if Rank(waiting) != Rank(reviewed) {
+		t.Fatalf("waiting ranks %d, reviewed %d", Rank(waiting), Rank(reviewed))
+	}
+	if !Before(waiting, reviewed) || Before(reviewed, waiting) {
+		t.Error("waiting is not ahead of reviewed")
+	}
+	// What could merge is over what is red.
+	if ready, failing := with(pr.Ready), with(pr.Failing); !Before(ready, failing) || Before(failing, ready) {
+		t.Error("ready is not ahead of failing")
+	}
+	// In the merge queue is under everything but what has merged.
+	queued, here, done := with(pr.Queued), store.Task{State: store.TaskOpen, InPlace: true}, store.Task{State: store.TaskDone}
+	if !Before(here, queued) || !Before(queued, done) || !Before(with(pr.Building), queued) {
+		t.Error("queued is not just over merged")
+	}
+	// An agent at work is at the back of its group, behind every word in it.
+	busy := with(pr.WaitingReview)
+	busy.Agent = AgentWorking
+	if !Before(reviewed, busy) || Before(busy, reviewed) || !Before(busy, queued) {
+		t.Error("a working agent is not at the back of its group")
+	}
+	if Before(waiting, waiting) {
+		t.Error("a word is ahead of itself")
 	}
 }

@@ -1,11 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -44,7 +44,8 @@ func entries(tasks []store.Task, asked []pr.PR) []entry {
 	}
 	placed := false
 	for i, t := range tasks {
-		if !placed && task.Rank(t) > task.Mine {
+		// What could merge is over everything, the reviews too.
+		if rank := task.Rank(t); !placed && rank > task.Mine && rank != task.Ready {
 			reviews()
 			placed = true
 		}
@@ -126,7 +127,7 @@ func list(flags flagMap, rest []string) error {
 		if all, err = c.TasksSince(ctx, from); err != nil {
 			return err
 		}
-		sort.SliceStable(all, func(i, j int) bool { return task.Rank(all[i]) < task.Rank(all[j]) })
+		sort.SliceStable(all, func(i, j int) bool { return task.Before(all[i], all[j]) })
 	} else {
 		if all, err = ranked(); err != nil {
 			return err
@@ -157,10 +158,9 @@ func list(flags flagMap, rest []string) error {
 		asked = nil
 	}
 
-	if has("--json") {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(all)
+	wantsDetail := has("-l", "--detail")
+	if has("--json") && !wantsDetail {
+		return printJSON(all)
 	}
 	if len(rest) > 0 {
 		for _, t := range all {
@@ -178,11 +178,11 @@ func list(flags flagMap, rest []string) error {
 		width, _, _ = term.GetSize(int(os.Stdout.Fd()))
 	}
 	es := entries(all, asked)
-	if since != "" {
+	if since != "" && !has("--json") {
 		fmt.Println(paint("colour242", fmt.Sprintf("  %s since %s", plural(len(all), "task", "tasks"), from.Format("Mon 2 Jan 15:04"))))
 	}
 	lines := layOut(rowsOf(es), width)
-	if has("-l", "--detail") {
+	if wantsDetail {
 		held, err := c.PRs(ctx)
 		if err != nil {
 			return err
@@ -190,6 +190,15 @@ func list(flags flagMap, rest []string) error {
 		live := map[string]pr.PR{}
 		for _, p := range append(held.PRs, held.Reviews.PRs...) {
 			live[prKey(p.Repo, p.Number)] = p
+		}
+		if has("--json") {
+			rows := []jsonRow{}
+			for _, e := range es {
+				row := e.json()
+				row.Age, row.With = e.about(live, time.Now())
+				rows = append(rows, row)
+			}
+			return printJSON(rows)
 		}
 		lines = detail(es, live, time.Now(), width)
 	}
@@ -284,46 +293,83 @@ func shown(s string) int {
 	return n
 }
 
+// about is what a row has to say that the picker has no room for: how long
+// it has been as it is, and who it is with.
+func (e entry) about(live map[string]pr.PR, now time.Time) (howLong, who string) {
+	if e.task == nil {
+		return "", "by " + e.review.Author
+	}
+	if e.task.Routine != nil && e.task.State == store.TaskOpen {
+		if read := age(e.task.Routine.CheckedAt, now); read != "" {
+			who = "read " + read + " ago"
+		}
+		return "", who
+	}
+	sum := task.Summarise(*e.task)
+	if sum.Author != "" {
+		who = "by " + sum.Author
+	} else if p, ok := live[prKey(sum.Repo, sum.Number)]; ok && e.task.State == store.TaskOpen {
+		who = with(p)
+	}
+	return age(sum.StatusAt, now), who
+}
+
 // detail is the list with what the picker has no room for: the pull request
 // that speaks for a row, how long it has been as it is, and who it is with.
 // The title gives way to that.
 func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []string {
 	type cells struct {
-		status, age, number, name, with string
-		repo                            string
-		pr                              int
+		word, colour, threads, more, icon string
+		age, number, name, with           string
+		repo                              string
+		pr                                int
 	}
 	rows := make([]cells, len(es))
+	words, threads, mores, icons := 0, 0, 0, 0
 	ages, numbers, names := 0, 0, 0
 	for i, e := range es {
-		row := e.row()
-		c := cells{status: row.status, name: row.name}
+		c := cells{name: e.row().name}
+		c.age, c.with = e.about(live, now)
 		switch {
 		case e.task == nil:
-			c.with = "by " + e.review.Author
-		case e.task.Routine != nil && e.task.State == store.TaskOpen:
-			if read := age(e.task.Routine.CheckedAt, now); read != "" {
-				c.with = "read " + read + " ago"
-			}
+			c.word, c.colour = "review", "red"
 		default:
 			sum := task.Summarise(*e.task)
-			c.age = age(sum.StatusAt, now)
-			if sum.Number != 0 {
-				c.number, c.repo, c.pr = fmt.Sprintf("#%d", sum.Number), sum.Repo, sum.Number
+			c.word, c.colour = sum.Word, sum.Colour
+			if sum.Unresolved > 0 {
+				c.threads = strconv.Itoa(sum.Unresolved)
 			}
-			if sum.Author != "" {
-				c.with = "by " + sum.Author
-			} else if p, ok := live[prKey(sum.Repo, sum.Number)]; ok && e.task.State == store.TaskOpen {
-				c.with = with(p)
+			if sum.More > 0 {
+				c.more = "+" + strconv.Itoa(sum.More)
+			}
+			if icon, ok := task.Icons[e.task.Agent]; ok {
+				c.icon = paint(icon.Colour, icon.Glyph)
+			}
+			if sum.Number != 0 && (e.task.Routine == nil || e.task.State != store.TaskOpen) {
+				c.number, c.repo, c.pr = fmt.Sprintf("#%d", sum.Number), sum.Repo, sum.Number
 			}
 		}
 		rows[i] = c
+		words, threads, mores = max(words, len(c.word)), max(threads, len(c.threads)), max(mores, len(c.more))
+		icons = max(icons, shown(c.icon))
 		ages, numbers = max(ages, len(c.age)), max(numbers, len(c.number))
 		names = max(names, utf8.RuneCountInString(c.name))
 	}
+	// A column is as wide as the widest thing in it, and one that is empty in
+	// every row is not there at all.
+	cell := func(colour, s string, shown, width int) string {
+		if width == 0 {
+			return ""
+		}
+		return column(paint(colour, s), shown, width+1)
+	}
 	lines := make([]string, len(rows))
 	for i, c := range rows {
-		line := c.status + paint("colour242", fmt.Sprintf("%*s  ", ages, c.age)) +
+		line := cell(c.colour, c.word, len(c.word), words) +
+			cell("red", c.threads, len(c.threads), threads) +
+			cell("colour242", c.more, len(c.more), mores) +
+			cell("", c.icon, shown(c.icon), icons) +
+			cell("colour242", fmt.Sprintf("%*s", ages, c.age), ages, ages) + " " +
 			column(linkPR(c.repo, c.pr, paint("colour242", c.number)), len(c.number), numbers+2) +
 			column(paint("bold", c.name), utf8.RuneCountInString(c.name), names+2)
 		// What does not fit is left off whole: half a name is no use.
@@ -345,9 +391,7 @@ func listPRs(mine, others bool, states []string, asJSON bool) error {
 		return err
 	}
 	if asJSON {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(all)
+		return printJSON(all)
 	}
 	var rows []pr.PR
 	if mine {

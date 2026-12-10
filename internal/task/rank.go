@@ -22,9 +22,49 @@ const (
 	Reviewer        // out for review
 	Asleep          // snoozed: put down here by hand until something about it moves
 	Watching        // a routine with nothing new to say
-	Finished        // every pull request merged or closed; ready to sweep
-	Standing        // lives in a directory of its own with nothing to follow; always last
+	Standing        // lives in a directory of its own with nothing to follow
+	Finished        // every pull request merged or closed; ready to sweep, and always last
 )
+
+// Before says whether one task comes ahead of another in the list: by whose
+// move it is, then by its word, so that within a group the rows that say the
+// same thing sit together. A task whose agent is working is at the back of
+// its group, whatever its word: it is not asking for a look yet.
+func Before(a, b store.Task) bool {
+	wa, wb := Summarise(a).Word, Summarise(b).Word
+	if pa, pb := place(Rank(a), wa), place(Rank(b), wb); pa != pb {
+		return pa < pb
+	}
+	if a, b := a.Agent == AgentWorking, b.Agent == AgentWorking; a != b {
+		return b
+	}
+	return wordOrder(wa) < wordOrder(wb)
+}
+
+// place is where a task sits in the list, from its rank and its word. It is
+// the ranks in order, with two moved. What could merge is at the very top: it
+// is one key from done. And what is in the merge queue is as good as merged,
+// so it is just over what has. Which of a task's stacks speaks for it still
+// goes by rank, where red outranks ready.
+func place(rank int, word string) int {
+	switch {
+	case rank == Ready:
+		return 2*Mine - 1
+	case rank == Machine && word == "queued":
+		return 2*Finished - 1
+	}
+	return 2 * rank
+}
+
+// wordOrder puts the words of a group in order: by the alphabet, but for
+// what is still waiting on its first review, which is ahead of what has had
+// one.
+func wordOrder(word string) string {
+	if word == "waiting" {
+		return ""
+	}
+	return word
+}
 
 // RankChange is how pressing one pull request, or branch, is.
 func RankChange(c store.TaskChange) int {
@@ -177,7 +217,7 @@ func Rank(t store.Task) int {
 		return Mine
 	}
 	// A task that lives in place is somewhere to go back to, not a piece of
-	// work that moves. It sits beneath everything that does.
+	// work that moves. It sits beneath everything that is still moving.
 	if t.InPlace {
 		return Standing
 	}
@@ -259,11 +299,16 @@ func summarise(t store.Task) Summary {
 	if t.State != store.TaskOpen {
 		live = t.Changes // a finished task shows how it ended
 	}
-	out := Summary{Word: "explore", Colour: "colour242"}
+	// Work that has not got as far as a pull request is yellow, as a draft
+	// is. Grey is for what is not moving: here, and a task that has ended.
+	out := Summary{Word: "explore", Colour: "yellow"}
 	if t.InPlace {
-		out.Word = "here"
+		out.Word, out.Colour = "here", "colour242"
 	} else if len(t.Changes) > 0 {
 		out.Word = "local" // more to do than what has merged
+	}
+	if t.State != store.TaskOpen {
+		out.Colour = "colour242"
 	}
 	if len(live) == 0 {
 		return out

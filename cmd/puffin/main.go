@@ -759,7 +759,7 @@ func ranked() ([]store.Task, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(all, func(i, j int) bool { return task.Rank(all[i]) < task.Rank(all[j]) })
+	sort.SliceStable(all, func(i, j int) bool { return task.Before(all[i], all[j]) })
 	return all, nil
 }
 
@@ -870,9 +870,9 @@ type pickRow struct {
 	bold                             bool
 }
 
-// What a row's status takes up: the marker, the status column and the space
+// What a row's status takes up: the status column and the space
 // after it, the agent's icon and the space after that.
-const statusShown = 2 + lettersWidth + 1 + 2
+const statusShown = lettersWidth + 1 + 2
 
 // layOut makes the rows into lines whose authors all start in one column, a
 // little past the longest name, and whose titles all start in the next. A
@@ -932,16 +932,8 @@ func pickLine(t store.Task) pickRow {
 		title = t.Routine.Headline
 	}
 	return pickRow{key: taskRow + " " + t.Slug,
-		status: marker(task.Rank(t) == task.Mine) + column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " ",
+		status: column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " ",
 		name:   name, author: sum.Author, title: title, bold: true}
-}
-
-// marker flags a row that is waiting on me.
-func marker(mine bool) string {
-	if mine {
-		return paint("red", "▲") + " "
-	}
-	return "  "
 }
 
 func agentIcon(state string) string {
@@ -955,7 +947,7 @@ func agentIcon(state string) string {
 func reviewLine(p pr.PR) pickRow {
 	name := fmt.Sprintf("%s#%d", p.Repo[strings.Index(p.Repo, "/")+1:], p.Number)
 	return pickRow{key: fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number),
-		status: marker(true) + column(paint("red", "review"), len("review"), lettersWidth+1) + "  ",
+		status: column(paint("red", "review"), len("review"), lettersWidth+1) + "  ",
 		name:   name, author: p.Author, title: p.Title}
 }
 
@@ -980,6 +972,63 @@ func pickLines() ([]string, error) {
 	return out, nil
 }
 
+// jsonRow is a row of the one list for whatever draws it itself: the same
+// parts the picker lays out, apart rather than painted.
+type jsonRow struct {
+	Kind    string `json:"kind"` // task or review
+	Slug    string `json:"slug,omitempty"`
+	Name    string `json:"name"`
+	Title   string `json:"title,omitempty"`
+	Author  string `json:"author,omitempty"`
+	Word    string `json:"word"`
+	Colour  string `json:"colour"`
+	Threads int    `json:"threads,omitempty"`
+	More    int    `json:"more,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Repo    string `json:"repo,omitempty"`
+	Number  int    `json:"number,omitempty"`
+	// Only in a list with --detail.
+	Age  string `json:"age,omitempty"`
+	With string `json:"with,omitempty"`
+}
+
+// json is the row with its parts apart.
+func (e entry) json() jsonRow {
+	row := e.row()
+	if e.task == nil {
+		return jsonRow{Kind: reviewRow, Name: row.name, Title: row.title, Author: row.author,
+			Word: "review", Colour: "red", Repo: e.review.Repo, Number: e.review.Number}
+	}
+	sum := task.Summarise(*e.task)
+	return jsonRow{Kind: taskRow, Slug: e.task.Slug, Name: row.name, Title: row.title, Author: row.author,
+		Word: sum.Word, Colour: sum.Colour,
+		Threads: sum.Unresolved, More: sum.More, Agent: e.task.Agent, Repo: sum.Repo, Number: sum.Number}
+}
+
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func pickJSON() error {
+	all, err := ranked()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := timeout(clientTimeout)
+	defer cancel()
+	asked, err := daemonClient().Reviews(ctx)
+	if err != nil {
+		return err
+	}
+	rows := []jsonRow{}
+	for _, e := range entries(all, asked.PRs) {
+		rows = append(rows, e.json())
+	}
+	return printJSON(rows)
+}
+
 // pick is the one list, in a finder. Enter goes to a task, or starts the
 // review of a pull request and goes to that. ctrl-o opens the pull request
 // in the browser instead, and ctrl-r asks GitHub again.
@@ -987,6 +1036,9 @@ func pick(flags flagMap, _ []string) error {
 	var err error
 	colourful = os.Getenv("NO_COLOR") == "" // fzf reads the colours, whatever stdout is
 	_, list := flags["--list"]
+	if flags.on("--json") {
+		return pickJSON()
+	}
 	if !list {
 		checkStale() // before the list is drawn, so that it says what is being read
 	}
@@ -1068,16 +1120,16 @@ func pick(flags flagMap, _ []string) error {
 		if browser {
 			return exec.Command("open", prURL(pr.PR{Repo: fields[1], Number: number})).Run()
 		}
-		return review(fields[1], number)
+		return review(fields[1], number, false)
 	}
 	return nil
 }
 
 // review starts, or returns to, the review of a pull request.
-func review(repo string, number int) error {
+func review(repo string, number int, split bool) error {
 	var t store.Task
 	err := slow(fmt.Sprintf("checking out %s#%d", repo, number), func(ctx context.Context, c *client.Client) (err error) {
-		t, err = c.Review(ctx, repo, number)
+		t, err = c.Review(ctx, repo, number, split)
 		return err
 	})
 	if err != nil {
@@ -1086,7 +1138,7 @@ func review(repo string, number int) error {
 	return goTo(t.Slug)
 }
 
-func reviewCommand(target string) error {
+func reviewCommand(target string, split bool) error {
 	repo, n, named := strings.Cut(target, "#")
 	if !named {
 		repo, n = "", target
@@ -1096,16 +1148,17 @@ func reviewCommand(target string) error {
 		return errors.New("give a pull request as a number, or as owner/repo#number")
 	}
 	if !named {
-		// A number alone: ask the daemon which repository it means.
+		// A number alone: the daemon knows which repository it means when
+		// it holds the pull request, and otherwise it is the one I am
+		// standing in, or the default.
 		ctx, cancel := timeout(clientTimeout)
-		found, err := daemonClient().PR(ctx, url.Values{"target": {n}})
+		repo, _, _, err = readTarget(ctx, n)
 		cancel()
 		if err != nil {
 			return err
 		}
-		repo = found.PR.Repo
 	}
-	return review(repo, number)
+	return review(repo, number, split)
 }
 
 func switchTo(slug string) error {

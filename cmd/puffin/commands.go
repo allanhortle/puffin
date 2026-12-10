@@ -182,9 +182,19 @@ it already exists.`,
 			long: `Make, or return to, the task for a pull request: a worktree on its branch.
 
 One of yours to carry on with, or one to review, with an agent started on
-the review. OWNER/REPO#N if N alone is ambiguous.`,
+the review. OWNER/REPO#N if N alone is ambiguous.
+
+With --split, one of yours that shares a task with other pull requests
+leaves it for a task of its own, with a fresh worktree on its branch. It must
+not be stacked with the others, nor checked out in the task it leaves.`,
 			args: one,
-			run:  func(_ flagMap, rest []string) error { return reviewCommand(first(rest)) },
+			flags: func(f *pflag.FlagSet) {
+				f.Bool("split", false, "give it a task of its own, out of the one it shares")
+			},
+			run: func(flags flagMap, rest []string) error {
+				_, split := flags["--split"]
+				return reviewCommand(first(rest), split)
+			},
 		},
 		{
 			use: "here [PATH]", group: groupTasks,
@@ -313,6 +323,9 @@ the list redraws as each answers.`,
 				// For the picker to reload itself.
 				f.Bool("list", false, "")
 				f.MarkHidden("list")
+				// For a window that draws the list itself.
+				f.Bool("json", false, "")
+				f.MarkHidden("json")
 			},
 			run: pick,
 		},
@@ -330,7 +343,7 @@ task with its worktrees and pull requests.`,
 				f.Bool("others", false, "only other people's pull requests")
 				f.String("since", "", "the tasks something has happened to since `WHEN`, finished ones too: today, yesterday, a date, or 3d or 12h ago")
 				f.Bool("today", false, "the same as --since today")
-				f.Bool("json", false, "for other tools to read: the tasks, or with --prs everything the daemon holds")
+				f.Bool("json", false, "for other tools to read: the tasks, with --detail the rows as listed, or with --prs everything the daemon holds")
 			},
 			run: list,
 		},
