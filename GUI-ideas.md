@@ -19,6 +19,126 @@ A thin window over what puffin already is:
 Quitting the window leaves agents running in tmux. Anyone who does not know
 tmux is there needs to be shown that.
 
+## The first try: Swift and libghostty, in `gui/`
+
+Built 2026-12-10, in place of the Wails start above: the worry was that
+xterm.js would be the worse terminal, and that tmux rules Windows out anyway.
+
+- **`gui/`** is a SwiftPM package: a SwiftUI window with the list in a sidebar
+  and one terminal beside it. `swift run` in `gui/` runs it, `gui/build-app.sh`
+  makes `gui/Puffin.app`, and `--open NAME` goes straight to a task.
+- **The terminal** is libghostty through `Lakr233/libghostty-spm`, a community
+  package that downloads a prebuilt, patched libghostty. Nothing here builds
+  Ghostty, and the binary is trusted as that package ships it. It reads
+  Ghostty's own config file, so the font and colours are this machine's.
+- **The list** is `puffin pick --json`, asked for every two seconds: the
+  picker's rows with their parts apart. A hidden flag, for this.
+- **tmux** is the first of the two ways below: one ordinary client. A click
+  runs `puffin switch` to bring the session back, then `switch-client -c` on
+  the window's own client, which it knows by the tty it wrote down on its way
+  in. Moved from inside, by a prefix key or `puffin pick`, the list follows.
+
+Not done: tmux is not hidden (its status bar and prefix are as configured),
+`tmux_socket` in puffin's config is not read, and the app is found by neither
+`puffin` nor the Dock until it is installed somewhere.
+
+## Control mode, in `gui/` behind `--control`
+
+Built 2026-12-10. The window draws a session itself, with tmux in control
+mode: a terminal for every pane of the current window, placed by tmux's
+layout, and the session's windows as tabs. `TmuxControl.swift` is the client,
+`Layout.swift` reads tmux's layout string, and `TmuxSession.swift` joins panes
+to terminals.
+
+How it goes together:
+
+- **Output.** `%output` bytes go into a libghostty surface that has no process
+  behind it. They go in as a replay, so the terminal answers none of the
+  program's questions: tmux already has, and a second answer would be typed
+  into the pane.
+- **Input.** What the terminal would write to a process goes to the pane with
+  `send-keys -H`, which passes bytes on untouched. A program's own key
+  encoding therefore works end to end: shift-enter in an agent does.
+- **Layout.** tmux's, from `list-windows` and redrawn on `%layout-change`.
+  Panes have no padding and are exactly their cells, so they sit on tmux's
+  grid, with a line down the cell it leaves between two. A terminal with
+  nothing in it lies under them all: it is the background, and its size is
+  how many cells the window holds, which tmux is told.
+- **Drawing a pane.** From `capture-pane -e -S -`, then the cursor, the
+  alternate screen, and the keypad and mouse modes from the pane's formats.
+  Output between the capture and the first live byte is held, not lost. It
+  waits until the terminal is the pane's size, and is done again when that
+  changes: text drawn into a terminal that is still growing scrolls out of
+  sight, and tmux's rewrapping is not Ghostty's.
+- **Moving.** `switch-client` down the same connection for a session,
+  `select-window` for a tab, and a click in a pane is `select-pane`.
+
+Checked with nobody at the window, by reading each terminal's screen back and
+comparing it with `capture-pane`: three panes and a pager, a split and a
+resize and a closed pane made from outside, a second window and back. All
+came out the same as tmux. `PUFFIN_DEBUG_DIR` is the hook that did it.
+
+- **The look** is flat, after cmux's: the terminal's background throughout, a
+  bar of tabs along the top for the session's tmux windows with a button for
+  another, and a line between two panes. A pane has no bar of its own, only
+  three dots in its corner. Two looks were tried first and dropped: one after
+  Blender's, each pane a rounded area on a dark ground, and a bar over every
+  pane, which made tabs of things that are not tabs.
+- **The gap between two panes, one over another, is not a row of cells.**
+  Across, a pane is where its cells are. Down, it is under whatever is over
+  it, with a few points and a line between. So how many rows the window
+  holds depends on the layout, and tmux is told again when it changes: the
+  tallest column of panes fits exactly, and a shorter one has room to spare
+  under it.
+- **No sidebar.** The list is behind a bar in the middle of the window's top
+  that says which task the window is on. A click, or ⌘K, opens it to type
+  into: the rows narrow to the ones the letters are found in, in order, and
+  Enter goes to the first. A sidebar was tried first and was not liked.
+- **In place of a prefix key**, the dots in a pane's corner split it, zoom
+  it or close it, a tab's menu closes its window, and the edge between two
+  panes drags, which is `resize-pane` on the pane before it.
+
+Not there:
+
+- No keys for any of that: control mode has no key bindings, and the window
+  has none of its own yet.
+- The look, the menu and the dragging were built without being seen: only
+  the grid under them was checked.
+- Modes tmux has no format for are not restored on arrival, the kitty
+  keyboard protocol among them: a program that asked before the window
+  attached is not asked again.
+- Popups and menus are tmux's own drawing and do not exist here.
+
+## Commands in the bar
+
+Built 2026-12-11. Three of puffin's commands are buttons at the far end of
+the window's top, beside refetch, and in the View menu with keys.
+
+- **New task** (⌘N) is `puffin new`: a card to write the prompt in, a menu
+  of the repositories `puffin repos` lists, and a box for `--bare`. The menu
+  starts on the repository of the task the window is on. With none chosen
+  puffin is run from `/` and falls back to its configured default, not to
+  wherever the window was started. The window goes to the task once made.
+- **Approve** (⇧⌘A) is `puffin approve` for the task the window is on, and
+  is dim unless that is somebody else's pull request. The card says which
+  one and takes what to say with it; nothing is sent before its button. A
+  row's menu, in either list, has it too.
+- **List** (⌘L) is `puffin list --detail`, in the terminal's place: a row in
+  two lines, with its pull request, how long it has been as it is and who it
+  is with. Along the top: all, mine or others, since when, a chip for every
+  status word the rows have, and letters to narrow by. Whose and since are
+  puffin's own flags; the chips and the letters work on what came back. A
+  click goes to the row.
+
+`puffin list --detail --json` is new for this: the rows as listed, with
+`age` and `with`.
+
+Checked through accessibility, with nobody at the window: each card and the
+list open with the right things in them, the filters change the rows, and
+approve is dim on a task of my own. Not checked: how any of it looks, that
+the keys go to a card's text when it opens, Escape, and making a task or
+approving for real.
+
 ## tmux as a server
 
 tmux is already a server with clients. A GUI can be the client in two ways.

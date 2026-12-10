@@ -24,7 +24,7 @@ track of from the first prompt to merged. The loop is:
 
 `prefix Space` opens `puffin pick`, a fuzzy finder over everything open.
 
-- **`▲`** marks a row that is waiting on you.
+- **What is waiting on you** is at the top, with its status in red.
 - **Agent states** are `~` while it is working, `?` when it is asking you
   something, and `•` when it has finished its turn.
 
@@ -102,6 +102,7 @@ Other ways to start:
 | --------------------- | ---------------------------------------------------------------------------------------- |
 | `puffin attach REPO`  | Another worktree in the task you are in, with its own window and agent.                  |
 | `puffin pr N`         | A task for an open pull request: your own to carry on with, or someone else's to review. |
+| `puffin pr N --split` | A task of its own for a pull request that shares one: a fresh worktree on its branch.    |
 | `puffin adopt [PATH]` | A new task made from an existing worktree, which is moved into it as it stands.          |
 | `puffin here [PATH]`  | A session in any directory, git or not. Closing it leaves the directory alone.           |
 
@@ -242,7 +243,7 @@ every routine whose reading is older than that read again:
 5. Either way the answer is whether there is news, a headline and a report,
    and the picker redraws the row.
 
-A routine with news is marked `▲ new` at the top of the list. Its session
+A routine with news is marked `new`, in red, at the top of the list. Its session
 shows the report beside the agent, so you can ask about it. Going to it is
 reading it: it goes back to `quiet` at the bottom until a check finds
 something else.
@@ -309,6 +310,40 @@ watching:
 | `puffin status`  | Shows whether it is running, and when it last fetched.        |
 | `puffin refresh` | Runs one poll now. `--force` refetches even if nothing moved. |
 | `puffin daemon`  | Runs it in the foreground.                                    |
+
+## The window
+
+`gui/` is a macOS app over the same list and the same tmux sessions, for
+anyone who would rather not live in a terminal. It is a first try: see
+`GUI-ideas.md` for how it is put together and what is missing.
+
+- The bar along the top says which task the window is on. A click on it, or
+  ⌘K, opens the list to type into.
+- Beside it are the detailed list (⌘L) and refetch (⇧⌘R). New task (⌘N) is
+  at the near end and approve (⇧⌘A) at the far end.
+- Under the bar is the task's tmux session: its windows as tabs, and a
+  terminal for every pane.
+
+Quitting the window leaves the sessions and their agents running in tmux.
+
+It is not a download yet. Build it on the Mac it will run on, which needs
+Apple silicon, macOS 14 and Swift 6.2 (Xcode 26):
+
+```
+gui/build-app.sh
+open gui/Puffin.app --args --control
+```
+
+- An app built on your own Mac opens without a warning. One copied from
+  somebody else's is stopped the first time: allow it under System Settings,
+  Privacy & Security, Open Anyway.
+- The window is only a face. Everything under [Setup](#setup) has to be done
+  first: `puffin` on your `PATH`, the daemon running, `tmux`, and `gh` signed
+  in.
+- The terminal reads Ghostty's config file, if there is one, for its font and
+  colours.
+- `--control` has the window draw the panes itself. Without it the window is
+  one ordinary tmux client, status bar and prefix key included.
 
 ## Setup
 

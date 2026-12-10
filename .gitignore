@@ -4,3 +4,5 @@
 /d/
 /s/
 node_modules/
+/gui/.build/
+/gui/Puffin.app/
