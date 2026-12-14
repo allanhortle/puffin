@@ -6,6 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/allanhortle/puffin/internal/paths"
+	"github.com/allanhortle/puffin/internal/store"
 )
 
 func main() {
@@ -56,6 +59,7 @@ const (
 // list, the whole of what it does for its own --help, and its flags.
 type command struct {
 	use, group  string
+	aliases     []string
 	short, long string
 	args        cobra.PositionalArgs
 	flags       func(f *pflag.FlagSet)
@@ -65,6 +69,7 @@ type command struct {
 func (c command) cobra() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     c.use,
+		Aliases: c.aliases,
 		GroupID: c.group,
 		Short:   c.short,
 		Long:    c.long,
@@ -331,7 +336,8 @@ the list redraws as each answers.`,
 		},
 		{
 			use: "list [NAME]", group: groupLists,
-			short: "List your tasks and the reviews asked of you",
+			aliases: []string{"ls"},
+			short:   "List your tasks and the reviews asked of you",
 			long: `Your tasks and the reviews asked of you, as the picker lists them, or one
 task with its worktrees and pull requests.`,
 			args: one,
@@ -374,6 +380,28 @@ task with its worktrees and pull requests.`,
 				f.Bool("json", false, "the raw numbers")
 			},
 			run: stats,
+		},
+		{
+			use: "db", group: groupLists,
+			short: "Copy the database to look through, and say where the copy is",
+			long: `A copy of the database as it is now, to look through with whatever reads
+SQLite. It prints where the copy is:
+
+  vd $(puffin db)
+  sqlite3 $(puffin db)
+
+The copy is read-only and nothing reads it back, so nothing done to it
+reaches puffin. Each run replaces the last copy. It needs no daemon.`,
+			args: cobra.NoArgs,
+			run: func(flagMap, []string) error {
+				ctx, cancel := timeout(clientTimeout)
+				defer cancel()
+				if err := store.Snapshot(ctx, paths.DB(), paths.Snapshot()); err != nil {
+					return err
+				}
+				fmt.Println(paths.Snapshot())
+				return nil
+			},
 		},
 
 		// Pull requests.

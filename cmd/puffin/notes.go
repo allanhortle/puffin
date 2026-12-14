@@ -202,15 +202,21 @@ func approve(flags flagMap, rest []string) error {
 		return err
 	}
 	body := last(flags["--message"])
+	// Said before it is so: the list stops asking for the review now, and
+	// not once GitHub has answered and been asked again.
+	c := daemonClient()
+	c.Approving(ctx, repo, number)
 	done, err := github.New().Approve(ctx, repo, number, body)
 	if err != nil {
+		// It was not so. GitHub says what is.
+		c.Refresh(ctx, true)
 		return err
 	}
 	fmt.Printf("approved %s#%d at %s: %s\n", repo, number, short(done.Head), done.Title)
 	if done.Notes > 0 {
 		fmt.Printf("%s went out with it\n", plural(done.Notes, "pending note", "pending notes"))
 	}
-	// So the list stops asking for the review now and not at the next poll.
-	daemonClient().Refresh(ctx, true)
+	// GitHub's own account of it, soon, without waiting here for it.
+	c.Nudge(ctx)
 	return nil
 }

@@ -169,15 +169,20 @@ final class Model: ObservableObject {
     }
 
     func approve(_ row: Row, message: String) async {
-        guard let puffin, busy == nil, let repo = row.repo, let number = row.number else { return }
+        guard let puffin, let repo = row.repo, let number = row.number else { return }
         dismiss()
         problem = nil
-        busy = "approving \(repo)#\(number)"
+        // Nothing waits on it: puffin has the row say reviewed before GitHub
+        // has answered, and the window is free to go elsewhere meanwhile.
+        say("approving \(repo)#\(number)")
         var args = ["approve", "https://github.com/\(repo)/pull/\(number)"]
         let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if !message.isEmpty { args += ["-m", message] }
-        let approved = await Shell.run(puffin, args)
-        busy = nil
+        let command = args
+        async let approving = Shell.run(puffin, command)
+        try? await Task.sleep(for: .milliseconds(300))
+        await refresh()
+        let approved = await approving
         if approved.ok {
             say(approved.out.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: ". "))
         } else {
@@ -186,6 +191,9 @@ final class Model: ObservableObject {
         await refresh()
     }
 
+    /// Whether the problem showing is the list's own, which the next good
+    /// answer clears.
+    private var listFailed = false
     private var saying: Task<Void, Never>?
 
     private func say(_ text: String) {
@@ -297,8 +305,14 @@ final class Model: ObservableObject {
         let listed = await Shell.run(puffin, ["pick", "--json"])
         if listed.ok, let decoded = try? JSONDecoder().decode([Row].self, from: Data(listed.out.utf8)) {
             if decoded != rows { rows = decoded }
-            if busy == nil { problem = nil }
+            // Only its own complaint: one about something I did stays until
+            // I do something else.
+            if listFailed {
+                listFailed = false
+                problem = nil
+            }
         } else {
+            listFailed = true
             problem = listed.err.isEmpty ? "puffin pick --json gave nothing to read" : listed.err
         }
         if panel == .list { await loadList(quietly: true) }

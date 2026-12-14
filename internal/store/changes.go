@@ -210,6 +210,38 @@ func (s *Store) SaveReview(ctx context.Context, now time.Time, p pr.PR) error {
 	return tx.Commit()
 }
 
+// MarkReviewed has a pull request I am reviewing say reviewed before GitHub
+// has been told: the approval is on its way. It is a guess, and the next
+// fetch puts whatever GitHub says in its place. One that is not asking for
+// my review is left as it is.
+func (s *Store) MarkReviewed(ctx context.Context, now time.Time, repo string, number int) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id int64
+	var task sql.NullInt64
+	var status string
+	err = tx.QueryRowContext(ctx, `
+		SELECT c.id, c.task_id, c.status FROM change c JOIN repo r ON r.id = c.repo_id
+		WHERE r.name_with_owner = ? AND c.pr_number = ? AND c.role = 'reviewer'
+		  AND c.status IN (?, ?)`, repo, number, pr.ReviewRequested, pr.ReviewUpdated).Scan(&id, &task, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE change SET status = ? WHERE id = ?`, pr.Reviewed, id); err != nil {
+		return err
+	}
+	if err := recordStatus(ctx, tx, stamp(now), id, task, status, pr.Reviewed); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // WatchedReviews is every pull request a review task owns: the ones that have
 // to be asked after by number, because once reviewed they are in no search.
 func (s *Store) WatchedReviews(ctx context.Context) ([]pr.PR, error) {

@@ -25,12 +25,16 @@ func xdg(env string, fallback ...string) string {
 func configDir() string { return xdg("XDG_CONFIG_HOME", ".config") }
 func dataDir() string   { return xdg("XDG_DATA_HOME", ".local", "share") }
 func stateDir() string  { return xdg("XDG_STATE_HOME", ".local", "state") }
+func cacheDir() string  { return xdg("XDG_CACHE_HOME", ".cache") }
 
 func Config() string { return filepath.Join(configDir(), "config.yaml") }
 func DB() string     { return filepath.Join(dataDir(), "puffin.db") }
 func Tasks() string  { return filepath.Join(dataDir(), "tasks") }
 func Log() string    { return filepath.Join(stateDir(), "daemon.log") }
 func Lock() string   { return filepath.Join(stateDir(), "daemon.lock") }
+
+// Snapshot is where `puffin db` puts its copy of the database.
+func Snapshot() string { return filepath.Join(cacheDir(), "snapshot.db") }
 
 // Socket stays under the state directory rather than a temp directory: macOS
 // caps a socket path at 104 bytes and its per-user temp paths run long.

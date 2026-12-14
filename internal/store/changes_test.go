@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -128,6 +129,59 @@ func TestMeta(t *testing.T) {
 		if ok, err := s.Meta(ctx, "count", &got); !ok || err != nil || got != want {
 			t.Errorf("got %d, %v, %v, want %d", got, ok, err, want)
 		}
+	}
+}
+
+// A snapshot is the whole database in a file of its own that cannot be
+// written, and a second one replaces the first.
+func TestSnapshot(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s := open(t, filepath.Join(dir, "puffin.db"))
+	p := pr.PR{Repo: "o/r", Number: 7, Head: "theirs", State: "OPEN", Status: pr.ReviewRequested}
+	if err := s.SaveReview(ctx, time.Now(), p); err != nil {
+		t.Fatal(err)
+	}
+	to := filepath.Join(dir, "copy", "snapshot.db")
+	for range 2 {
+		if err := Snapshot(ctx, s.Path, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copied, err := sql.Open("sqlite", "file:"+to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copied.Close()
+	var held int
+	if err := copied.QueryRowContext(ctx, `SELECT count(*) FROM change`).Scan(&held); err != nil || held != 1 {
+		t.Fatalf("held = %d, %v", held, err)
+	}
+	if _, err := copied.ExecContext(ctx, `DELETE FROM change`); err == nil {
+		t.Error("the copy can be written")
+	}
+}
+
+// Approving says reviewed at once, and only for a review that was asking.
+func TestMarkReviewed(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "puffin.db"))
+	p := pr.PR{Repo: "o/r", Number: 7, Head: "theirs", Base: "main", Author: "them",
+		State: "OPEN", Status: pr.ReviewRequested}
+	if err := s.SaveReview(ctx, time.Now(), p); err != nil {
+		t.Fatal(err)
+	}
+	for _, number := range []int{7, 7, 8} { // again, and one that is not held
+		if err := s.MarkReviewed(ctx, time.Now(), "o/r", number); err != nil {
+			t.Fatal(err)
+		}
+	}
+	held, err := s.Changes(ctx, RoleReviewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(held) != 1 || held[0].Status != pr.Reviewed {
+		t.Fatalf("held = %+v", held)
 	}
 }
 

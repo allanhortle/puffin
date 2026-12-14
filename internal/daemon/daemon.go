@@ -134,6 +134,7 @@ func Run(ctx context.Context, opts Options) error {
 	mux.HandleFunc("POST "+api.SyncPath, d.sync)
 	mux.HandleFunc("POST "+api.SnoozePath, d.snooze)
 	mux.HandleFunc("POST "+api.NudgePath, d.nudge)
+	mux.HandleFunc("POST "+api.ApprovingPath, d.approving)
 	mux.HandleFunc("GET "+api.StatsPath, d.stats)
 	mux.HandleFunc("POST "+api.ReopenPath, d.reopen)
 	mux.HandleFunc("POST "+api.RoutinesPath, d.newRoutine)
@@ -335,6 +336,19 @@ func (d *daemon) scan(w http.ResponseWriter, r *http.Request) {
 func (d *daemon) nudge(w http.ResponseWriter, _ *http.Request) {
 	d.poller.Nudge()
 	reply(w, http.StatusAccepted, struct{}{})
+}
+
+// approving takes my word that a review is on its way: the row says reviewed
+// from now, and the next fetch says what GitHub made of it.
+func (d *daemon) approving(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	number, _ := strconv.Atoi(q.Get("number"))
+	err := d.store.MarkReviewed(r.Context(), time.Now(), q.Get("repo"), number)
+	if err == nil {
+		// The session's status word, without waiting for a poll.
+		err = d.tasks.SyncStatus(r.Context())
+	}
+	answer(w, struct{}{}, err)
 }
 
 func (d *daemon) snooze(w http.ResponseWriter, r *http.Request) {

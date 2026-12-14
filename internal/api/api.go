@@ -11,31 +11,32 @@ import (
 )
 
 const (
-	StatusPath   = "/v1/status"
-	ShutdownPath = "/v1/shutdown"
-	RefreshPath  = "/v1/refresh" // POST; ?force=1 skips the "has anything moved" check
-	ReviewsPath  = "/v1/reviews"
-	PRPath       = "/v1/pr" // GET; ?target= or ?repo=&branch= or ?repo=&number=
-	PRsPath      = "/v1/prs"
-	ReposPath    = "/v1/repos"           // GET lists; POST scans the roots again
-	TasksPath    = "/v1/tasks"           // GET lists; POST makes one
-	AttachPath   = "/v1/tasks/attach"    // POST
-	EnsurePath   = "/v1/tasks/ensure"    // POST ?task=
-	ClosePath    = "/v1/tasks/close"     // POST ?task=&force=1
-	SweepPath    = "/v1/tasks/sweep"     // POST
-	ReviewPath   = "/v1/tasks/review"    // POST ?repo=&number=[&split=1]
-	RenamePath   = "/v1/tasks/rename"    // POST ?task=&to=
-	AdoptPath    = "/v1/tasks/adopt"     // POST
-	HerePath     = "/v1/tasks/here"      // POST
-	SyncPath     = "/v1/sync"            // POST; an agent changed state, show it now
-	NudgePath    = "/v1/nudge"           // POST; something just changed on GitHub, look soon
-	StatsPath    = "/v1/stats"           // GET ?days=
-	ReopenPath   = "/v1/tasks/reopen"    // POST ?task=
-	SnoozePath   = "/v1/tasks/snooze"    // POST ?task=&wake=1
-	RoutinesPath = "/v1/routines"        // POST makes one
-	ReadyPath    = "/v1/routines/ready"  // POST; its agent says it is set up
-	CheckPath    = "/v1/routines/check"  // POST; starts every stale one, or ?task= whatever its age
-	ReportPath   = "/v1/routines/report" // POST; its agent hands over a reading
+	StatusPath    = "/v1/status"
+	ShutdownPath  = "/v1/shutdown"
+	RefreshPath   = "/v1/refresh" // POST; ?force=1 skips the "has anything moved" check
+	ReviewsPath   = "/v1/reviews"
+	PRPath        = "/v1/pr" // GET; ?target= or ?repo=&branch= or ?repo=&number=
+	PRsPath       = "/v1/prs"
+	ReposPath     = "/v1/repos"           // GET lists; POST scans the roots again
+	TasksPath     = "/v1/tasks"           // GET lists; POST makes one
+	AttachPath    = "/v1/tasks/attach"    // POST
+	EnsurePath    = "/v1/tasks/ensure"    // POST ?task=
+	ClosePath     = "/v1/tasks/close"     // POST ?task=&force=1
+	SweepPath     = "/v1/tasks/sweep"     // POST
+	ReviewPath    = "/v1/tasks/review"    // POST ?repo=&number=[&split=1]
+	RenamePath    = "/v1/tasks/rename"    // POST ?task=&to=
+	AdoptPath     = "/v1/tasks/adopt"     // POST
+	HerePath      = "/v1/tasks/here"      // POST
+	SyncPath      = "/v1/sync"            // POST; an agent changed state, show it now
+	ApprovingPath = "/v1/approving"       // POST ?repo=&number=; I am approving it, say so before GitHub does
+	NudgePath     = "/v1/nudge"           // POST; something just changed on GitHub, look soon
+	StatsPath     = "/v1/stats"           // GET ?days=
+	ReopenPath    = "/v1/tasks/reopen"    // POST ?task=
+	SnoozePath    = "/v1/tasks/snooze"    // POST ?task=&wake=1
+	RoutinesPath  = "/v1/routines"        // POST makes one
+	ReadyPath     = "/v1/routines/ready"  // POST; its agent says it is set up
+	CheckPath     = "/v1/routines/check"  // POST; starts every stale one, or ?task= whatever its age
+	ReportPath    = "/v1/routines/report" // POST; its agent hands over a reading
 )
 
 type Status struct {

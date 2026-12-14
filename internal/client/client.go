@@ -142,6 +142,13 @@ func (c *Client) Review(ctx context.Context, repo string, number int, split bool
 	return t, c.send(ctx, api.ReviewPath+"?"+q.Encode(), nil, &t)
 }
 
+// Approving tells the daemon that a pull request's review is on its way to
+// GitHub, so the list can stop asking for it before GitHub has answered.
+func (c *Client) Approving(ctx context.Context, repo string, number int) error {
+	q := url.Values{"repo": {repo}, "number": {strconv.Itoa(number)}}
+	return c.call(ctx, http.MethodPost, api.ApprovingPath+"?"+q.Encode(), nil)
+}
+
 // Nudge tells the daemon that something has just changed on GitHub, so it
 // should look soon instead of waiting for its timer.
 func (c *Client) Nudge(ctx context.Context) error {
