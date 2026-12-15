@@ -840,6 +840,13 @@ func (m *Manager) Ensure(ctx context.Context, slug string) (store.Task, error) {
 		}
 		return t, m.ensure(ctx, t)
 	}()
+	// Going to a task is my turn at it. Whatever its agent was told without
+	// me no longer counts against what it may be told next.
+	if err == nil && t.Tells > 0 {
+		if err := m.store.ForgetTells(ctx, t.ID); err != nil {
+			return t, err
+		}
+	}
 	// Going to a routine is reading it: its report is what the session
 	// shows. News is new until then, and again when a check finds more.
 	if err == nil && t.Routine != nil && t.Routine.New() {

@@ -188,3 +188,48 @@ func TestReopen(t *testing.T) {
 		t.Errorf("reopened task did not finish after its new pull request merged: %s", got.State)
 	}
 }
+
+// What an agent was told is kept with the pull request, and how often with
+// the task, until I go to it.
+func TestTold(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "puffin.db"))
+	now := time.Unix(1_700_000_000, 0)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.SaveClone(ctx, "o/r", "/clones/r", "main"))
+	repos, err := s.Repos(ctx)
+	must(err)
+	task := Task{Slug: "work", Dir: "/tasks/work", Flow: "work"}
+	must(s.CreateTask(ctx, &task, now))
+	w := Worktree{TaskID: task.ID, Repo: repos[0], Path: "/tasks/work/r", Ref: "a"}
+	must(s.AddWorktree(ctx, &w, "main", now))
+	must(s.ApplyFetch(ctx, now, []pr.PR{{Repo: "o/r", Number: 1, Head: "a", Base: "main", State: "OPEN",
+		Status: pr.Failing, HeadSHA: "abc", Checks: pr.Checks{Fail: 2, Failing: []string{"lint", "unit"}}}}, nil))
+
+	got, err := s.Task(ctx, "work")
+	must(err)
+	c := got.Changes[0]
+	if len(c.Failing) != 2 || c.Failing[0] != "lint" || c.Told != "" || got.Tells != 0 {
+		t.Fatalf("before telling: failing %v, told %q, tells %d", c.Failing, c.Told, got.Tells)
+	}
+	must(s.Told(ctx, got.ID, map[int64]string{c.ID: "FAILING:abc"}))
+	// A fetch that finds it as it was leaves what was told alone.
+	must(s.ApplyFetch(ctx, now, []pr.PR{{Repo: "o/r", Number: 1, Head: "a", Base: "main", State: "OPEN",
+		Status: pr.Failing, HeadSHA: "abc"}}, nil))
+	got, err = s.Task(ctx, "work")
+	must(err)
+	if got.Changes[0].Told != "FAILING:abc" || got.Tells != 1 {
+		t.Errorf("after telling: told %q, tells %d", got.Changes[0].Told, got.Tells)
+	}
+	must(s.ForgetTells(ctx, got.ID))
+	got, err = s.Task(ctx, "work")
+	must(err)
+	if got.Changes[0].Told != "FAILING:abc" || got.Tells != 0 {
+		t.Errorf("after going to it: told %q, tells %d", got.Changes[0].Told, got.Tells)
+	}
+}

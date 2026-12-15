@@ -57,6 +57,12 @@ type Config struct {
 	RoutineTTL string `yaml:"routine_ttl"`
 	// What the agent in a new review task is asked to do.
 	ReviewPrompt string `yaml:"review_prompt"`
+	// What a task's agent is told, unasked, when one of its pull requests
+	// goes red or stops merging, if it has finished its turn. <pr> stands for
+	// the pull request, <checks> for the checks that failed and <base> for
+	// the branch it conflicts with. Empty tells it nothing.
+	FailingPrompt  string `yaml:"failing_prompt"`
+	ConflictPrompt string `yaml:"conflict_prompt"`
 	// The name of the tmux server to talk to, as given to `tmux -L`. Empty
 	// means whichever server tmux would pick on its own.
 	TmuxSocket string `yaml:"tmux_socket"`
@@ -149,6 +155,7 @@ func Load(path string) (Config, error) {
 	cfg := Config{Agent: "claude", AgentDirFlag: "--add-dir", AgentResumeFlag: "--continue", NameCommand: DefaultNameCommand, NamePrompt: DefaultNamePrompt, ReviewPrompt: "/code-review",
 		AgentSessionFlag: "--session-id", AgentResumeIDFlag: "--resume", RoutinePrompt: DefaultRoutinePrompt,
 		RoutineCheckPrompt: DefaultRoutineCheckPrompt, RoutineCommand: DefaultRoutineCommand, RoutineTTL: "1h",
+		FailingPrompt: DefaultFailingPrompt, ConflictPrompt: DefaultConflictPrompt,
 		TasksDir: paths.Tasks()}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -221,6 +228,12 @@ Set it up now:
 What to watch:
 
 `
+
+// Each is typed to the agent as one line.
+const (
+	DefaultFailingPrompt  = `puffin: the build is failing on <pr>: <checks>. I may not be here, so ask me nothing. Find out why, fix it and push. If this branch did not cause it, say so and stop.`
+	DefaultConflictPrompt = `puffin: <pr> conflicts with <base>. I may not be here, so ask me nothing. Bring it up to date with <base>, resolve the conflicts and push.`
+)
 
 const DefaultRoutineCheckPrompt = `Check again. Follow routine.md: take a new reading and compare it with readings.md, then add it to readings.md.
 

@@ -33,6 +33,13 @@ agent: claude
 # routine_check_prompt: |
 #   Check again. Follow routine.md ...
 
+# What a task's agent is told, unasked, when one of its pull requests goes red
+# or stops merging and the agent has finished its turn. <pr> is the pull
+# request, <checks> the checks that failed, <base> the branch it conflicts
+# with. Each is typed as one line. "" tells the agent nothing.
+# failing_prompt: "puffin: the build is failing on <pr>: <checks>. ..."
+# conflict_prompt: "puffin: <pr> conflicts with <base>. ..."
+
 # What runs one check, in the routine's directory. It is given the agent's
 # conversation as $PUFFIN_SESSION, the tools it may use as $PUFFIN_TOOLS, the
 # shape to answer in as $PUFFIN_SCHEMA and the question as $PUFFIN_PROMPT, and

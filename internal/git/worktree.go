@@ -18,6 +18,15 @@ func git(ctx context.Context, clone string, args ...string) (string, error) {
 	return run.In(ctx, clone, slow, "git", args...)
 }
 
+// Head is the commit a worktree is on, or nothing if it cannot be asked.
+func Head(ctx context.Context, worktree string) string {
+	out, err := run.Output(ctx, "git", "-C", worktree, "rev-parse", "HEAD")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
 // CheckedOut is every branch some worktree of the clone has checked out.
 func CheckedOut(ctx context.Context, clone string) (map[string]bool, error) {
 	out, err := run.Output(ctx, "git", "-C", clone, "worktree", "list", "--porcelain")

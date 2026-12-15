@@ -70,6 +70,23 @@ func (c Client) Attached(ctx context.Context) (bool, error) {
 	return len(lines(out)) > 0, nil
 }
 
+// Watched is every session a client is on: the ones somebody may be looking
+// at, or typing in.
+func (c Client) Watched(ctx context.Context) (map[string]bool, error) {
+	out, err := c.Run(ctx, "list-clients", "-F", "#{client_session}")
+	if errors.Is(err, ErrNoServer) {
+		return map[string]bool{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	on := map[string]bool{}
+	for _, session := range lines(out) {
+		on[session] = true
+	}
+	return on, nil
+}
+
 func (c Client) WindowIDs(ctx context.Context) ([]string, error) {
 	out, err := c.Run(ctx, "list-windows", "-a", "-F", "#{window_id}")
 	if err != nil {

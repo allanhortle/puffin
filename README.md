@@ -383,6 +383,10 @@ every setting.
   `routine_command` are how long a reading stays fresh, what a new routine's
   agent is told, what it is asked at each check, and the command that runs a
   check.
+- `failing_prompt` and `conflict_prompt` are what a task's agent is told,
+  unasked, when a pull request goes red or stops merging. `<pr>`, `<checks>`
+  and `<base>` stand for the pull request, the failed checks and the branch
+  it conflicts with. Empty tells it nothing.
 - `read: hide:` is a list of regular expressions. Whatever they match is cut
   from descriptions and comments before `puffin read` and `puffin comments`
   draw them. It has no default. The example hides Cursor's summary block and
@@ -407,6 +411,29 @@ Claude Code hooks tell puffin what the agent in a pane is doing by calling
 | `Notification`                    | `waiting` |
 | `Stop`                            | `done`    |
 | `SessionEnd`                      | `off`     |
+
+### What an agent is told without you
+
+When a pull request of yours goes `FAILING` or `CONFLICT`, the daemon types
+the news to the task's agent, so it starts on the fix without waiting for you
+to carry it there. Which checks failed, or which branch it conflicts with, is
+in the message.
+
+- Only the bottom of a stack counts. A pull request based on another open
+  one of yours says nothing, whichever task that one is in.
+- Only an agent that has finished its turn is told. One that is working, or
+  asking you something, is told when it stops.
+- A session a client is on is left alone: you can see the status there, and
+  may be typing.
+- The same status on the same commit is told once, so a flaky check run again
+  says nothing new.
+- An agent is told three times at most. Going to the task, with `pick` or
+  `switch`, lets it be told again.
+- Nothing is told while its worktree is on a commit GitHub has not caught up
+  with.
+
+`failing_prompt` and `conflict_prompt` are what is typed. Set either to `""`
+to have that one left to you.
 
 ### Where data lives
 

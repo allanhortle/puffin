@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -33,6 +34,7 @@ type Worktree struct {
 
 // TaskChange is a branch a task owns and, once it has one, its pull request.
 type TaskChange struct {
+	ID     int64  `json:"-"`
 	Repo   string `json:"repo"`
 	Head   string `json:"head"`
 	Base   string `json:"base,omitempty"`
@@ -48,6 +50,10 @@ type TaskChange struct {
 	HeadSHA string `json:"head_sha,omitempty"`
 	// When it took the status it has now.
 	StatusAt string `json:"status_at,omitempty"`
+	// The checks that are red on that commit, by name.
+	Failing []string `json:"failing,omitempty"`
+	// The status and commit its task's agent was last told of, unasked.
+	Told string `json:"-"`
 }
 
 type Task struct {
@@ -65,6 +71,9 @@ type Task struct {
 	// What the task looked like when it was snoozed, or empty. It is only
 	// still snoozed while it looks the same.
 	Snooze string `json:"snooze,omitempty"`
+	// How many times its agent has been told something, unasked, since I
+	// last went to it.
+	Tells int `json:"-"`
 	// What the task's agents are doing, the most pressing of them: waiting,
 	// working or done. Read from tmux when the task is listed, never stored.
 	Agent string `json:"agent,omitempty"`
@@ -217,6 +226,33 @@ func (s *Store) SetSnooze(ctx context.Context, id int64, looks string) error {
 	return err
 }
 
+// Told records what a task's agent has just been told, unasked: for each of
+// its pull requests, by id, the status and commit it was told of. It counts
+// as one telling.
+func (s *Store) Told(ctx context.Context, task int64, told map[int64]string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for change, what := range told {
+		if _, err := tx.ExecContext(ctx, `UPDATE change SET told = ? WHERE id = ?`, what, change); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE task SET tells = tells + 1 WHERE id = ?`, task); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// ForgetTells lets a task's agent be told things again from the start: I have
+// been to the task since.
+func (s *Store) ForgetTells(ctx context.Context, task int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE task SET tells = 0 WHERE id = ?`, task)
+	return err
+}
+
 // SweptTask is the task last swept away under that slug.
 func (s *Store) SweptTask(ctx context.Context, slug string) (Task, error) {
 	tasks, err := s.tasks(ctx,
@@ -233,7 +269,7 @@ func (s *Store) SweptTask(ctx context.Context, slug string) (Task, error) {
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, slug, dir, title, flow, state, coalesce(linear_id, ''), prompt, created_at, in_place,
-		       coalesce(snoozed, '')
+		       coalesce(snoozed, ''), tells
 		FROM task WHERE `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
@@ -242,7 +278,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	for rows.Next() {
 		t := Task{Reads: []Repo{}, Worktrees: []Worktree{}, Changes: []TaskChange{}}
 		if err := rows.Scan(&t.ID, &t.Slug, &t.Dir, &t.Title, &t.Flow, &t.State,
-			&t.LinearID, &t.Prompt, &t.CreatedAt, &t.InPlace, &t.Snooze); err != nil {
+			&t.LinearID, &t.Prompt, &t.CreatedAt, &t.InPlace, &t.Snooze, &t.Tells); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -298,11 +334,12 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	}
 
 	changes, err := s.DB.QueryContext(ctx, `
-		SELECT c.task_id, r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
+		SELECT c.task_id, c.id, r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
 		       coalesce(json_extract(c.snapshot, '$.unresolved'), 0), c.is_draft,
 		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END,
 		       coalesce(json_extract(c.snapshot, '$.head_sha'), ''),
-		       coalesce((SELECT max(e.at) FROM event e WHERE e.change_id = c.id AND e.kind = 'status'), '')
+		       coalesce((SELECT max(e.at) FROM event e WHERE e.change_id = c.id AND e.kind = 'status'), ''),
+		       coalesce(json_extract(c.snapshot, '$.checks.failing'), '[]'), coalesce(c.told, '')
 		FROM change c JOIN repo r ON r.id = c.repo_id
 		WHERE c.task_id IS NOT NULL ORDER BY c.id`)
 	if err != nil {
@@ -312,10 +349,12 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	for changes.Next() {
 		var task int64
 		var c TaskChange
-		if err := changes.Scan(&task, &c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
-			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA, &c.StatusAt); err != nil {
+		var failing string
+		if err := changes.Scan(&task, &c.ID, &c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
+			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA, &c.StatusAt, &failing, &c.Told); err != nil {
 			return nil, err
 		}
+		json.Unmarshal([]byte(failing), &c.Failing) // none is as good as unreadable
 		if t := byID[task]; t != nil {
 			t.Changes = append(t.Changes, c)
 		}
