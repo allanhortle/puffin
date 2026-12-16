@@ -313,7 +313,7 @@ private struct DetailRow: View {
                     Text(row.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                     if !row.numbers.isEmpty {
                         Text(row.numbers).font(.caption).foregroundStyle(Color(puffin: row.colour))
-                            .help("• unresolved threads, ≡ pull requests in the stack")
+                            .help("• unresolved threads, + pull requests in the stack")
                     }
                     if let title = row.title, !title.isEmpty {
                         Text(title).foregroundStyle(.secondary).lineLimit(1)

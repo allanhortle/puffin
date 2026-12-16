@@ -279,7 +279,7 @@ type Summary struct {
 }
 
 // Numbers is a summary's counts in one short run: •4 is four threads nobody
-// has resolved, ≡6 a stack of six pull requests. Either is left out when
+// has resolved, +6 a stack of six pull requests. Either is left out when
 // there is nothing to count.
 func (s Summary) Numbers() string {
 	out := ""
@@ -287,7 +287,7 @@ func (s Summary) Numbers() string {
 		out += "•" + strconv.Itoa(s.Unresolved)
 	}
 	if s.More > 0 {
-		out += "≡" + strconv.Itoa(s.More+1)
+		out += "+" + strconv.Itoa(s.More+1)
 	}
 	return out
 }

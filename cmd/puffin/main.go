@@ -859,7 +859,7 @@ func column(s string, shown, width int) string {
 // two for threads, a space, three for the rest of the stack.
 const (
 	wordWidth    = 9
-	numbersWidth = 6 // •12≡34
+	numbersWidth = 6 // •12+34
 	lettersWidth = wordWidth + 1 + numbersWidth
 )
 
