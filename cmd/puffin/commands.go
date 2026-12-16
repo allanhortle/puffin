@@ -412,7 +412,7 @@ reaches puffin. Each run replaces the last copy. It needs no daemon.`,
 pictures as links. PR is a number or link; nothing means this branch's.`,
 			args: one,
 			flags: func(f *pflag.FlagSet) {
-				f.Bool("pictures", false, "draw the pictures in place, in Ghostty or kitty. unreliable inside tmux, and there is then no pager")
+				f.Bool("pictures", false, "draw the pictures in place, in Ghostty or kitty. unreliable inside tmux")
 			},
 			run: read,
 		},

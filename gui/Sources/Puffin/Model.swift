@@ -27,6 +27,15 @@ struct Row: Decodable, Identifiable, Equatable {
         return URL(string: "https://app.graphite.com/github/pr/\(repo)/\(number)")
     }
 
+    /// Its counts in one short run: •4 is four unresolved threads, ≡6 a
+    /// stack of six pull requests.
+    var numbers: String {
+        var out = ""
+        if let threads, threads > 0 { out += "•\(threads)" }
+        if let more, more > 0 { out += "≡\(more + 1)" }
+        return out
+    }
+
     /// Somebody else's pull request: the only kind there is to approve.
     var approvable: Bool { pullRequest != nil && !(author ?? "").isEmpty }
 }

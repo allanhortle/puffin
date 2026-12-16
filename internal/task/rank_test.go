@@ -231,3 +231,16 @@ func TestAGroupKeepsItsWordsTogether(t *testing.T) {
 		t.Error("a word is ahead of itself")
 	}
 }
+
+// Open threads on a pull request I have reviewed are its author's to answer:
+// they are shown, and do not bring it back to me.
+func TestThreadsOnAReviewAreNotMine(t *testing.T) {
+	reviewed := store.TaskChange{Number: 1, State: "OPEN", Status: pr.Reviewed, Unresolved: 2, Author: "someone"}
+	if got := RankChange(reviewed); got != Reviewer {
+		t.Errorf("a reviewed pull request with open threads ranks %d, want %d", got, Reviewer)
+	}
+	mine := store.TaskChange{Number: 2, State: "OPEN", Status: pr.WaitingReview, Unresolved: 2}
+	if got := RankChange(mine); got != Mine {
+		t.Errorf("my own with open threads ranks %d, want %d", got, Mine)
+	}
+}

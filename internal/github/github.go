@@ -43,7 +43,7 @@ query($qOpen: String!, $qClosed: String!, $qReview: String!) {
   closed: search(query: $qClosed, type: ISSUE, first: 30) { nodes { ...prLight } }
   review: search(query: $qReview, type: ISSUE, first: 40) {
     issueCount
-    nodes { ...prLight }
+    nodes { ...prLight ... on PullRequest { reviewThreads(first: 100) { nodes { isResolved } } } }
   }
 }` + lightFragment + `
 fragment prFull on PullRequest {
@@ -355,6 +355,7 @@ func (c *Client) FetchWatched(ctx context.Context, reviewer string, refs []Ref) 
 		owner, name, _ := strings.Cut(ref.Repo, "/")
 		fmt.Fprintf(&query, "  w%d: repository(owner: %s, name: %s) { pullRequest(number: %d) {\n"+
 			"    ...prLight reviews(last: 1, author: $reviewer) { nodes { commit { oid } } }\n"+
+			"    reviewThreads(first: 100) { nodes { isResolved } }\n"+
 			"    reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login } } } }\n  } }\n",
 			i, strconv.Quote(owner), strconv.Quote(name), ref.Number)
 	}

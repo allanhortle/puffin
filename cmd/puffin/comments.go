@@ -165,11 +165,8 @@ func comments(flags flagMap, rest []string) error {
 		out.WriteString(grey("  "+plural(machines, "comment", "comments")+" from bots left out; --all shows them") + "\n")
 	}
 
-	if !tty {
-		_, err := os.Stdout.Write(out.Bytes())
-		return err
-	}
-	return page(out.Bytes())
+	_, err = os.Stdout.Write(out.Bytes())
+	return err
 }
 
 // brief is a pull request's comments for an agent to read: nothing drawn, no
@@ -277,8 +274,7 @@ func or(s, fallback string) string {
 }
 
 // plainBody is a comment as Markdown the renderer draws well, with its
-// pictures as links: a list of comments is read in the pager, which cannot
-// draw them.
+// pictures as links: a list of comments does not draw them.
 func plainBody(body string, hide config.Read) string {
 	text, pictures := prepare(body, hide)
 	text = markerText.ReplaceAllStringFunc(text, func(m string) string {

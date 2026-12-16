@@ -105,13 +105,8 @@ func read(flags flagMap, rest []string) error {
 		out.WriteString(line)
 	}
 
-	// An image is drawn where the cursor is, so a pager, which redraws the
-	// screen as text, would lose every one.
-	if mode != noGraphics || !tty {
-		_, err := os.Stdout.Write(out.Bytes())
-		return err
-	}
-	return page(out.Bytes())
+	_, err = os.Stdout.Write(out.Bytes())
+	return err
 }
 
 // readTarget resolves what to read: a number, a GitHub or Graphite link, or
@@ -209,18 +204,6 @@ func readHeader(d github.Description, status *pr.PR, links bool) string {
 
 func hyperlink(link, text string) string {
 	return "\x1b]8;;" + link + "\x1b\\" + text + "\x1b]8;;\x1b\\"
-}
-
-// page hands the text to the pager, which leaves at once when it fits.
-func page(text []byte) error {
-	pager := os.Getenv("PAGER")
-	if pager == "" {
-		pager = "less -RF"
-	}
-	cmd := exec.Command("sh", "-c", pager)
-	cmd.Stdin = bytes.NewReader(text)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	return cmd.Run()
 }
 
 // A picture in a description, and where it was.

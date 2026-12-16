@@ -311,11 +311,9 @@ private struct DetailRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(row.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-                    if let threads = row.threads, threads > 0 {
-                        Text("\(threads)").font(.caption).foregroundStyle(.red).help("Unresolved threads")
-                    }
-                    if let more = row.more, more > 0 {
-                        Text("+\(more)").font(.caption).foregroundStyle(.secondary).help("More pull requests in the stack")
+                    if !row.numbers.isEmpty {
+                        Text(row.numbers).font(.caption).foregroundStyle(Color(puffin: row.colour))
+                            .help("• unresolved threads, ≡ pull requests in the stack")
                     }
                     if let title = row.title, !title.isEmpty {
                         Text(title).foregroundStyle(.secondary).lineLimit(1)

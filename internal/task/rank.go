@@ -76,7 +76,9 @@ func RankChange(c store.TaskChange) int {
 	// count once the build has settled.
 	case c.Status == pr.Building || c.Status == pr.Queued:
 		return Machine
-	case c.Unresolved > 0:
+	// Only on my own. On one I am reviewing the open threads are the
+	// author's to answer, and whose move it is is in its status.
+	case c.Unresolved > 0 && c.Author == "":
 		return Mine
 	}
 	switch c.Status {
@@ -276,6 +278,20 @@ type Summary struct {
 	More       int    // its other pull requests, which say nothing here
 }
 
+// Numbers is a summary's counts in one short run: •4 is four threads nobody
+// has resolved, ≡6 a stack of six pull requests. Either is left out when
+// there is nothing to count.
+func (s Summary) Numbers() string {
+	out := ""
+	if s.Unresolved > 0 {
+		out += "•" + strconv.Itoa(s.Unresolved)
+	}
+	if s.More > 0 {
+		out += "≡" + strconv.Itoa(s.More+1)
+	}
+	return out
+}
+
 // Summarise is the word for a task: the status of the pull request that
 // speaks for it, and for a finished task how it ended. With no pull request
 // there is still something to say: that the task lives in a directory as it
@@ -324,14 +340,14 @@ func summarise(t store.Task) Summary {
 	return out
 }
 
-// letter is a task's summary as its session shows it: the word, how many
-// threads are unresolved, and whose pull request it is when it is one I
+// letter is a task's summary as its session shows it: the word, its
+// numbers, and whose pull request it is when it is one I
 // review. Clicking it is a click on that pull request.
 func letter(t store.Task) string {
 	s := Summarise(t)
 	out := "#[fg=" + s.Colour + "]" + s.Word
-	if s.Unresolved > 0 {
-		out += " #[fg=red]" + strconv.Itoa(s.Unresolved)
+	if numbers := s.Numbers(); numbers != "" {
+		out += " " + numbers
 	}
 	if s.Author != "" {
 		out += " #[fg=white]" + s.Author

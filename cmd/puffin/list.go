@@ -5,7 +5,6 @@ import (
 	"os"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -319,13 +318,13 @@ func (e entry) about(live map[string]pr.PR, now time.Time) (howLong, who string)
 // The title gives way to that.
 func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []string {
 	type cells struct {
-		word, colour, threads, more, icon string
-		age, number, name, with           string
-		repo                              string
-		pr                                int
+		word, colour, numbers, icon string
+		age, number, name, with     string
+		repo                        string
+		pr                          int
 	}
 	rows := make([]cells, len(es))
-	words, threads, mores, icons := 0, 0, 0, 0
+	words, counts, icons := 0, 0, 0
 	ages, numbers, names := 0, 0, 0
 	for i, e := range es {
 		c := cells{name: e.row().name}
@@ -336,12 +335,7 @@ func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []s
 		default:
 			sum := task.Summarise(*e.task)
 			c.word, c.colour = sum.Word, sum.Colour
-			if sum.Unresolved > 0 {
-				c.threads = strconv.Itoa(sum.Unresolved)
-			}
-			if sum.More > 0 {
-				c.more = "+" + strconv.Itoa(sum.More)
-			}
+			c.numbers = sum.Numbers()
 			if icon, ok := task.Icons[e.task.Agent]; ok {
 				c.icon = paint(icon.Colour, icon.Glyph)
 			}
@@ -350,7 +344,7 @@ func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []s
 			}
 		}
 		rows[i] = c
-		words, threads, mores = max(words, len(c.word)), max(threads, len(c.threads)), max(mores, len(c.more))
+		words, counts = max(words, len(c.word)), max(counts, utf8.RuneCountInString(c.numbers))
 		icons = max(icons, shown(c.icon))
 		ages, numbers = max(ages, len(c.age)), max(numbers, len(c.number))
 		names = max(names, utf8.RuneCountInString(c.name))
@@ -366,8 +360,7 @@ func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []s
 	lines := make([]string, len(rows))
 	for i, c := range rows {
 		line := cell(c.colour, c.word, len(c.word), words) +
-			cell("red", c.threads, len(c.threads), threads) +
-			cell("colour242", c.more, len(c.more), mores) +
+			cell(c.colour, c.numbers, utf8.RuneCountInString(c.numbers), counts) +
 			cell("", c.icon, shown(c.icon), icons) +
 			cell("colour242", fmt.Sprintf("%*s", ages, c.age), ages, ages) + " " +
 			column(linkPR(c.repo, c.pr, paint("colour242", c.number)), len(c.number), numbers+2) +

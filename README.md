@@ -25,6 +25,8 @@ track of from the first prompt to merged. The loop is:
 `prefix Space` opens `puffin pick`, a fuzzy finder over everything open.
 
 - **What is waiting on you** is at the top, with its status in red.
+- **Numbers** sit after the status, in its colour: `•4` is four threads
+  nobody has resolved, `≡6` a stack of six pull requests.
 - **Agent states** are `~` while it is working, `?` when it is asking you
   something, and `•` when it has finished its turn.
 
@@ -138,10 +140,13 @@ request of the branch you are on.
 ### `puffin read [PR]`
 
 Shows what to know before the diff: title, author, status, branches, size,
-reviewers and labels, then the description rendered as Markdown and sent
-through the pager. The description's pictures are shown as links.
-`--pictures` draws them in place in Ghostty or kitty, without the pager. That
-is off by default because it is unreliable inside tmux.
+reviewers and labels, then the description rendered as Markdown. The
+description's pictures are shown as links. `--pictures` draws them in place
+in Ghostty or kitty. That is off by default because it is unreliable inside
+tmux.
+
+Neither this nor `puffin comments` pages what it prints: it stays in the
+terminal's own scrollback.
 
 ### `puffin comments [PR]`
 

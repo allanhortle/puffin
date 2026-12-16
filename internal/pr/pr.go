@@ -172,6 +172,15 @@ func base(n github.Node) PR {
 	if n.IsCrossRepository && n.HeadRepositoryOwner != nil {
 		p.Head = n.HeadRepositoryOwner.Login + ":" + n.HeadRefName
 	}
+	// Whoever's it is: on one I am reviewing they say whether what was
+	// raised has been answered.
+	if n.ReviewThreads != nil {
+		for _, t := range n.ReviewThreads.Nodes {
+			if !t.IsResolved {
+				p.Unresolved++
+			}
+		}
+	}
 	return p
 }
 
@@ -184,13 +193,6 @@ func Authored(n github.Node) PR {
 	p.IsInMergeQueue = n.IsInMergeQueue
 	if n.MergeQueueEntry != nil {
 		p.QueuePosition = &n.MergeQueueEntry.Position
-	}
-	if n.ReviewThreads != nil {
-		for _, t := range n.ReviewThreads.Nodes {
-			if !t.IsResolved {
-				p.Unresolved++
-			}
-		}
 	}
 	asked := map[string]bool{}
 	if n.ReviewRequests != nil {

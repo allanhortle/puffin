@@ -517,11 +517,8 @@ struct RowView: View {
         HStack(spacing: 8) {
             Badge(row: row)
             Text(row.name).lineLimit(1).truncationMode(.middle).layoutPriority(1)
-            if let threads = row.threads, threads > 0 {
-                Text("\(threads)").font(.caption).foregroundStyle(.red)
-            }
-            if let more = row.more, more > 0 {
-                Text("+\(more)").font(.caption).foregroundStyle(.secondary)
+            if !row.numbers.isEmpty {
+                Text(row.numbers).font(.caption).foregroundStyle(Color(puffin: row.colour))
             }
             if let author = row.author, !author.isEmpty {
                 Text(author).font(.caption).foregroundStyle(.blue).lineLimit(1)

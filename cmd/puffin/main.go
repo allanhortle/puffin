@@ -859,7 +859,8 @@ func column(s string, shown, width int) string {
 // two for threads, a space, three for the rest of the stack.
 const (
 	wordWidth    = 9
-	lettersWidth = wordWidth + 1 + 2 + 1 + 3
+	numbersWidth = 6 // •12≡34
+	lettersWidth = wordWidth + 1 + numbersWidth
 )
 
 // pickRow is one row of the list before it is laid out: what Enter should
@@ -907,17 +908,9 @@ func layOut(rows []pickRow, lineWidth int) []string {
 // more there are. A stack of eight is one piece of work, not eight letters.
 func pickLine(t store.Task) pickRow {
 	sum := task.Summarise(t)
-	word, colour, threads, more := sum.Word, sum.Colour, "", ""
-	if sum.Unresolved > 0 {
-		threads = strconv.Itoa(sum.Unresolved)
-	}
-	if sum.More > 0 {
-		more = "+" + strconv.Itoa(sum.More)
-	}
-	// Three columns of fixed width, so every row's name starts in the same
-	// place: the word, its unresolved threads, the rest of its stack.
-	letters := paint(colour, fmt.Sprintf("%-*s", wordWidth, word)) + " " +
-		paint("red", fmt.Sprintf("%-2s", threads)) + " " + paint("colour242", fmt.Sprintf("%-3s", more))
+	// Two columns of fixed width, so every row's name starts in the same
+	// place: the word, then its numbers, both in the word's colour.
+	letters := paint(sum.Colour, fmt.Sprintf("%-*s %-*s", wordWidth, sum.Word, numbersWidth, sum.Numbers()))
 	shown := lettersWidth
 	name := t.Slug
 	if t.State != store.TaskOpen {
