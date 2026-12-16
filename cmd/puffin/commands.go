@@ -420,13 +420,24 @@ pictures as links. PR is a number or link; nothing means this branch's.`,
 			use: "comments [PR]", group: groupPRs,
 			short: "Show what has been said on a pull request",
 			long: `What has been said on a pull request, rendered: the conversation, then
-each thread on the diff with the lines it is about.`,
+each thread on the diff with the lines it is about. With no PR named, in a
+stack, that is the pull request at the bottom of it.
+
+Read by anything but a terminal, an agent say, it is plain and short, and
+each thread carries the id that ` + "`puffin resolve`" + ` takes.`,
 			args: one,
 			flags: func(f *pflag.FlagSet) {
 				f.Bool("unresolved", false, "only the threads still open")
 				f.Bool("all", false, "with what bots posted under it too")
 			},
 			run: comments,
+		},
+		{
+			use: "resolve THREAD...", group: groupPRs,
+			short: "Resolve threads on a pull request's diff",
+			long: `Resolve threads on a pull request's diff. THREAD is the id a thread has in
+` + "`puffin comments`" + ` when an agent, or a pipe, reads it.`,
+			run: resolve,
 		},
 		{
 			use: "diff [PR]", group: groupPRs,

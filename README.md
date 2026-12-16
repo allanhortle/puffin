@@ -145,7 +145,8 @@ is off by default because it is unreliable inside tmux.
 
 ### `puffin comments [PR]`
 
-Lists what has been said:
+Lists what has been said. With no PR named, on a branch in a stack, that is
+the pull request at the bottom of the stack, not the branch's own:
 
 1. The conversation under the pull request, with each review's verdict.
 2. Every thread on the diff, with the lines it was started on and whether it
@@ -155,6 +156,22 @@ Lists what has been said:
 pull request, and Graphite's stack comment, are left out unless you pass
 `--all`. A bot's threads on the diff always stay, because that is where
 review bots report what they found.
+
+Read by anything but a terminal, an agent say, the same list is plain and
+short: no drawing, no times, and the diff only for a thread whose line has
+since gone. Each thread starts with its id:
+
+```
+PRRT_kwDOAbc123 src/app.ts:42
+  alice: this leaks the handle
+  bob: only on the error path
+```
+
+### `puffin resolve THREAD...`
+
+Resolves threads on the diff, by the ids `puffin comments` gives an agent.
+`puffin comments --unresolved` then `puffin resolve` is what an agent fixing
+review comments needs.
 
 ### `puffin diff [PR]`
 

@@ -1,10 +1,12 @@
 package main
 
 import (
-	"github.com/allanhortle/puffin/internal/config"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/allanhortle/puffin/internal/config"
+	"github.com/allanhortle/puffin/internal/github"
 )
 
 func TestPrepare(t *testing.T) {
@@ -93,5 +95,39 @@ func TestPrepareStripsABotsFooter(t *testing.T) {
 	}})
 	if strings.Contains(got, "Cursor") || len(pictures) != 0 || !strings.Contains(got, "paints under the dialog") {
 		t.Fatalf("footer not stripped: %q, %d pictures", got, len(pictures))
+	}
+}
+
+func TestBrief(t *testing.T) {
+	d := github.Discussion{Repo: "o/r", Number: 7, Title: "Fix it",
+		Conversation: []github.Comment{
+			{Author: "alice", Verdict: "CHANGES_REQUESTED", Body: "Two things."},
+			{Author: "ci", Bot: true, Body: "build link"},
+		},
+		Threads: []github.Thread{
+			{ID: "T1", Path: "a.go", Line: 4, Hunk: "@@ -1 +1 @@\n+x", Comments: []github.Comment{
+				{Author: "alice", Body: "leaks\nthe handle"}, {Author: "bob", Body: "only on error"}}},
+			{ID: "T2", Path: "b.go", Line: 9, Outdated: true, Hunk: "@@ -1 +1 @@\n-old\n+new", Comments: []github.Comment{{Author: "alice", Body: "rename"}}},
+			{ID: "T3", Path: "c.go", Line: 1, Resolved: true, Comments: []github.Comment{{Author: "alice", Body: "done"}}},
+		}}
+	want := `o/r#7 Fix it
+2 open threads, 1 resolved
+
+T1 a.go:4
+  alice: leaks
+    the handle
+  bob: only on error
+
+T2 b.go:9 (outdated)
+  | -old
+  | +new
+  alice: rename
+`
+	if got := brief(d, true, false, config.Read{}); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	all := brief(d, false, false, config.Read{})
+	if !strings.Contains(all, "alice (wants changes): Two things.") || strings.Contains(all, "build link") || !strings.Contains(all, "T3 c.go:1 (resolved)") {
+		t.Errorf("with everything:\n%s", all)
 	}
 }

@@ -572,6 +572,9 @@ func (p *poller) find(ctx context.Context, target, repo, branch string, number i
 	}
 
 	out := api.PR{PR: *found, Stack: stacks.StackOf(*found)}
+	if bottom := stacks.BottomOf(*found); bottom.State == "OPEN" && bottom.Number != found.Number {
+		out.Bottom = bottom.Number
+	}
 	var fetchedAt time.Time
 	if ok, err := p.store.Meta(ctx, metaFetchedAt, &fetchedAt); err != nil {
 		return out, err

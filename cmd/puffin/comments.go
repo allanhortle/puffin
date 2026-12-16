@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -39,13 +40,32 @@ func comments(flags flagMap, rest []string) error {
 	if err != nil {
 		return err
 	}
+	// With none named, in a stack, it is the bottom's comments that are
+	// wanted: that is the one being reviewed, and the next to merge. The
+	// branch checked out is the top.
+	if target == "" {
+		if query, err := here(ctx); err == nil {
+			if found, err := daemonClient().PR(ctx, query); err == nil && found.Bottom != 0 {
+				number = found.Bottom
+			}
+		}
+	}
 	d, err := github.New().Discuss(ctx, repo, number)
 	if err != nil {
 		return err
 	}
 
-	width := 80
+	cfg, _ := config.Load(paths.Config())
+	hide := cfg.Read
 	tty := term.IsTerminal(int(os.Stdout.Fd()))
+	// Nobody is reading it at a terminal, so an agent is, or a pipe: neither
+	// wants it drawn.
+	if !tty {
+		_, err := os.Stdout.WriteString(brief(d, unresolved, all, hide))
+		return err
+	}
+
+	width := 80
 	if tty {
 		if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
 			width = w
@@ -60,8 +80,6 @@ func comments(flags flagMap, rest []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, _ := config.Load(paths.Config())
-	hide := cfg.Read
 	grey := func(s string) string { return paint("colour242", s) }
 	markdown := func(text string) string {
 		out, err := renderer.Render(text)
@@ -152,6 +170,100 @@ func comments(flags flagMap, rest []string) error {
 		return err
 	}
 	return page(out.Bytes())
+}
+
+// brief is a pull request's comments for an agent to read: nothing drawn, no
+// times, and each thread under the id that `puffin resolve` takes. The diff a
+// thread was started on is only given when the line it names is no longer
+// there to be read in the file.
+func brief(d github.Discussion, unresolved, all bool, hide config.Read) string {
+	var out strings.Builder
+	open := 0
+	for _, t := range d.Threads {
+		if !t.Resolved {
+			open++
+		}
+	}
+	fmt.Fprintf(&out, "%s#%d %s\n%s, %d resolved\n", d.Repo, d.Number, d.Title,
+		plural(open, "open thread", "open threads"), len(d.Threads)-open)
+	said := func(c github.Comment, indent string) {
+		who := or(c.Author, "ghost")
+		switch c.Verdict {
+		case "APPROVED":
+			who += " (approved)"
+		case "CHANGES_REQUESTED":
+			who += " (wants changes)"
+		}
+		body := plainBody(c.Body, hide)
+		if body == "" && c.Verdict == "" {
+			return
+		}
+		out.WriteString(indent + who + ": " + strings.ReplaceAll(body, "\n", "\n"+indent+"  ") + "\n")
+	}
+	if !unresolved {
+		for _, c := range d.Conversation {
+			if !all && (c.Bot || stackComment.MatchString(c.Body)) {
+				continue
+			}
+			said(c, "")
+		}
+	}
+	for _, t := range d.Threads {
+		if unresolved && t.Resolved {
+			continue
+		}
+		where := t.Path
+		if t.Line != 0 {
+			where += ":" + strconv.Itoa(t.Line)
+		}
+		var marks []string
+		if t.Resolved {
+			marks = append(marks, "resolved")
+		}
+		if t.Outdated {
+			marks = append(marks, "outdated")
+		}
+		if t.Old {
+			marks = append(marks, "on a removed line")
+		}
+		if len(marks) > 0 {
+			where += " (" + strings.Join(marks, ", ") + ")"
+		}
+		out.WriteString("\n" + t.ID + " " + where + "\n")
+		if t.Outdated || t.Old || t.Line == 0 {
+			if hunk := hunkTail(t.Hunk); hunk != "" {
+				out.WriteString("  | " + strings.ReplaceAll(hunk, "\n", "\n  | ") + "\n")
+			}
+		}
+		for _, c := range t.Comments {
+			said(c, "  ")
+		}
+	}
+	return out.String()
+}
+
+// resolve marks threads on a pull request's diff as settled, by the ids
+// `puffin comments` gives them.
+func resolve(_ flagMap, rest []string) error {
+	if len(rest) == 0 {
+		return errors.New("resolve needs a thread: `puffin comments` names each one")
+	}
+	ctx, cancel := timeout(postTimeout)
+	defer cancel()
+	gh := github.New()
+	var failed error
+	for _, id := range rest {
+		where, err := gh.Resolve(ctx, id)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", id, err)
+			failed = errors.New("not every thread was resolved")
+			continue
+		}
+		fmt.Printf("resolved %s %s\n", id, where)
+	}
+	// The count of open threads beside the task, soon.
+	daemonClient().Nudge(ctx)
+	return failed
 }
 
 // Graphite posts the stack a pull request is in as a comment by its author.

@@ -21,6 +21,7 @@ type Comment struct {
 
 // Thread is a conversation about a place in the diff.
 type Thread struct {
+	ID       string // what Resolve takes
 	Path     string
 	Line     int    // 0 for a thread about the whole file, or a line since gone
 	Old      bool   // on a line the pull request removes: Line is of the base's file
@@ -48,7 +49,7 @@ const discussionQuery = `query($owner: String!, $name: String!, $number: Int!) {
       comments(first: 100) { nodes { author { __typename login } body createdAt } }
       reviews(first: 100) { nodes { author { __typename login } body state submittedAt } }
       reviewThreads(first: 100) { nodes {
-        isResolved isOutdated path line originalLine diffSide
+        id isResolved isOutdated path line originalLine diffSide
         comments(first: 50) { nodes { author { __typename login } body createdAt diffHunk } }
       } }
     }
@@ -81,7 +82,7 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 				ReviewThreads struct {
 					Nodes []struct {
 						IsResolved, IsOutdated bool
-						Path, DiffSide         string
+						ID, Path, DiffSide     string
 						Line, OriginalLine     *int
 						Comments               struct{ Nodes []said }
 					}
@@ -123,7 +124,7 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 	sort.SliceStable(d.Conversation, func(i, j int) bool { return d.Conversation[i].At.Before(d.Conversation[j].At) })
 
 	for _, t := range p.ReviewThreads.Nodes {
-		thread := Thread{Path: t.Path, Old: t.DiffSide == "LEFT", Resolved: t.IsResolved, Outdated: t.IsOutdated}
+		thread := Thread{ID: t.ID, Path: t.Path, Old: t.DiffSide == "LEFT", Resolved: t.IsResolved, Outdated: t.IsOutdated}
 		if t.Line != nil {
 			thread.Line = *t.Line
 		} else if t.OriginalLine != nil {
@@ -140,4 +141,34 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 		}
 	}
 	return d, nil
+}
+
+const resolveMutation = `mutation($input: ResolveReviewThreadInput!) {
+  resolveReviewThread(input: $input) { thread { path line isResolved } }
+}`
+
+// Resolve marks a thread on a pull request's diff as settled, and says where
+// the thread was.
+func (c *Client) Resolve(ctx context.Context, thread string) (string, error) {
+	var reply struct {
+		ResolveReviewThread *struct {
+			Thread *struct {
+				Path       string
+				Line       *int
+				IsResolved bool
+			}
+		}
+	}
+	err := c.graphqlAny(ctx, resolveMutation, map[string]any{"input": map[string]any{"threadId": thread}}, &reply)
+	if err != nil {
+		return "", err
+	}
+	if reply.ResolveReviewThread == nil || reply.ResolveReviewThread.Thread == nil || !reply.ResolveReviewThread.Thread.IsResolved {
+		return "", fmt.Errorf("github did not resolve %s", thread)
+	}
+	t := reply.ResolveReviewThread.Thread
+	if t.Line != nil {
+		return fmt.Sprintf("%s:%d", t.Path, *t.Line), nil
+	}
+	return t.Path, nil
 }

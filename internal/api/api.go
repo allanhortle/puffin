@@ -105,8 +105,10 @@ type PRs struct {
 }
 
 type PR struct {
-	PR        pr.PR      `json:"pr"`
-	Stack     []int      `json:"stack"`
+	PR    pr.PR `json:"pr"`
+	Stack []int `json:"stack"`
+	// The open pull request at the foot of its stack, when that is another.
+	Bottom    int        `json:"bottom,omitempty"`
 	FetchedAt *time.Time `json:"fetched_at"`
 }
 
