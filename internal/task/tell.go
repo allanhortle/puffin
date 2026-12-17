@@ -41,13 +41,19 @@ func openHeads(tasks []store.Task) map[string]bool {
 // am reviewing is not the agent's to fix. And only the bottom of a stack,
 // whichever task the rest of it is in: nothing above can merge until the
 // bottom does, and what is red up there is as often as not the bottom's doing.
+// A restack left halfway is no bottom either, as bottoms says.
 func (m *Manager) untold(t store.Task, heads map[string]bool) []store.TaskChange {
 	if t.State != store.TaskOpen || t.Routine != nil || t.Tells >= tellBudget {
 		return nil
 	}
+	live := Live(t)
+	feet := map[string]bool{}
+	for _, c := range bottoms(live) {
+		feet[c.Repo+"#"+c.Head] = true
+	}
 	var news []store.TaskChange
-	for _, c := range Live(t) {
-		if c.Number == 0 || c.Author != "" || m.tellPrompt(c.Status) == "" || c.Told == told(c) || heads[c.Repo+"#"+c.Base] {
+	for _, c := range live {
+		if c.Number == 0 || c.Author != "" || m.tellPrompt(c.Status) == "" || c.Told == told(c) || heads[c.Repo+"#"+c.Base] || !feet[c.Repo+"#"+c.Head] {
 			continue
 		}
 		news = append(news, c)

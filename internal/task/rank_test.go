@@ -109,6 +109,22 @@ func TestOnlyTheBottomOfAStackSpeaks(t *testing.T) {
 	if got := Headline(Live(two)); got.Number != 5 {
 		t.Errorf("of two stacks, headline is #%d", got.Number)
 	}
+
+	// A restack left halfway puts the second on a graphite-base/ branch,
+	// which is no reason for it to speak over the real bottom.
+	halfway := store.Task{State: store.TaskOpen, Changes: []store.TaskChange{
+		pull(1, "a", "main", pr.Ready), pull(2, "b", "graphite-base/2", pr.Failing), pull(3, "c", "b", pr.Ready),
+	}}
+	if got := Headline(Live(halfway)); got.Number != 1 {
+		t.Errorf("mid-restack, headline is #%d, want the real bottom", got.Number)
+	}
+	// Alone in its repository it is all there is to go on.
+	alone := store.Task{State: store.TaskOpen, Changes: []store.TaskChange{
+		pull(2, "b", "graphite-base/2", pr.Failing), pull(3, "c", "b", pr.Ready),
+	}}
+	if got := Headline(Live(alone)); got.Number != 2 {
+		t.Errorf("with nothing under it, headline is #%d", got.Number)
+	}
 }
 
 func TestATaskInPlaceSortsUnderWhatMoves(t *testing.T) {

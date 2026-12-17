@@ -820,7 +820,15 @@ func printTask(t store.Task, detail bool) {
 		}
 		fmt.Printf("      %s %s\n", filepath.Base(w.Path), paint("colour242", w.Repo.Name+" on "+ref))
 	}
-	for _, c := range t.Changes {
+	changes := t.Changes
+	// An open task shows the pull request being worked on, and only that the
+	// rest are there: what is stacked above it cannot merge first, and its
+	// state is a distraction until it is the bottom.
+	waiting := 0
+	if live := task.Live(t); t.State == store.TaskOpen && len(live) > 1 {
+		changes, waiting = []store.TaskChange{task.Headline(live)}, len(live)-1
+	}
+	for _, c := range changes {
 		if c.Number == 0 {
 			fmt.Printf("      %s\n", paint("colour242", fmt.Sprintf("%-*s %s", wordWidth, "local", c.Head)))
 			continue
@@ -832,6 +840,9 @@ func printTask(t store.Task, detail bool) {
 			line += " " + paint("red", fmt.Sprintf("•%d", c.Unresolved))
 		}
 		fmt.Println(line)
+	}
+	if waiting > 0 {
+		fmt.Println("      " + paint("colour242", fmt.Sprintf("%-*s ", wordWidth, "")+plural(waiting, "more pull request", "more pull requests")+" waiting their turn"))
 	}
 	if !detail {
 		return

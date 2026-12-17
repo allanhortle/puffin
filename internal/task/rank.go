@@ -123,22 +123,39 @@ func Live(t store.Task) []store.TaskChange {
 
 // bottoms is the foot of each stack among a task's live changes: the ones not
 // based on another of them.
+//
+// One based on a graphite-base/ branch is not a foot while there is another
+// in its repository. Graphite puts a branch on one of those while it
+// restacks, and leaves it there when a restack stops halfway, so it is really
+// stacked on something of the task's that the name does not say.
 func bottoms(live []store.TaskChange) []store.TaskChange {
 	heads := map[string]bool{}
 	for _, c := range live {
 		heads[c.Repo+"#"+c.Head] = true
 	}
 	var out []store.TaskChange
+	firm := map[string]bool{}
 	for _, c := range live {
 		if !heads[c.Repo+"#"+c.Base] {
 			out = append(out, c)
+			if !restacking(c) {
+				firm[c.Repo] = true
+			}
 		}
 	}
 	if len(out) == 0 {
 		return live // bases that chase each other in a circle have no foot
 	}
-	return out
+	feet := out[:0:0]
+	for _, c := range out {
+		if !restacking(c) || !firm[c.Repo] {
+			feet = append(feet, c)
+		}
+	}
+	return feet
 }
+
+func restacking(c store.TaskChange) bool { return strings.HasPrefix(c.Base, "graphite-base/") }
 
 // Headline is the change that speaks for a task: the one that decides where
 // it sorts, and the one worth a letter. It is the bottom of the stack, and
