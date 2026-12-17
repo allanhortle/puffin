@@ -479,6 +479,12 @@ func (s *Store) LocalBranches(ctx context.Context) ([]LocalBranch, error) {
 	return out, rows.Err()
 }
 
+// GiveChange hands a branch, and its pull request with it, to another task.
+func (s *Store) GiveChange(ctx context.Context, id, task int64) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE change SET task_id = ? WHERE id = ?`, task, id)
+	return err
+}
+
 func (s *Store) DeleteChange(ctx context.Context, id int64) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM change WHERE id = ?`, id)
 	return err

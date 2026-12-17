@@ -1113,16 +1113,16 @@ func pick(flags flagMap, _ []string) error {
 		if browser {
 			return exec.Command("open", prURL(pr.PR{Repo: fields[1], Number: number})).Run()
 		}
-		return review(fields[1], number, false)
+		return review(fields[1], number, false, "")
 	}
 	return nil
 }
 
 // review starts, or returns to, the review of a pull request.
-func review(repo string, number int, split bool) error {
+func review(repo string, number int, split bool, to string) error {
 	var t store.Task
 	err := slow(fmt.Sprintf("checking out %s#%d", repo, number), func(ctx context.Context, c *client.Client) (err error) {
-		t, err = c.Review(ctx, repo, number, split)
+		t, err = c.Review(ctx, repo, number, split, to)
 		return err
 	})
 	if err != nil {
@@ -1131,7 +1131,10 @@ func review(repo string, number int, split bool) error {
 	return goTo(t.Slug)
 }
 
-func reviewCommand(target string, split bool) error {
+func reviewCommand(target string, split bool, to string) error {
+	if split && to != "" {
+		return errors.New("--split makes it a task of its own and --to names one it joins: give one")
+	}
 	repo, n, named := strings.Cut(target, "#")
 	if !named {
 		repo, n = "", target
@@ -1151,7 +1154,7 @@ func reviewCommand(target string, split bool) error {
 			return err
 		}
 	}
-	return review(repo, number, split)
+	return review(repo, number, split, to)
 }
 
 func switchTo(slug string) error {

@@ -369,7 +369,8 @@ func (m *Manager) New(ctx context.Context, req api.NewTask) (store.Task, error) 
 // my own, it is a worktree on its branch to carry on working in. Asked again
 // for the same pull request, it returns the task it already made, unless
 // asked to split: then the pull request leaves that task for one of its own.
-func (m *Manager) Review(ctx context.Context, repo string, number int, split bool) (store.Task, error) {
+// Or, given a task to move it to, for that one.
+func (m *Manager) Review(ctx context.Context, repo string, number int, split bool, to string) (store.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -380,12 +381,18 @@ func (m *Manager) Review(ctx context.Context, repo string, number int, split boo
 	for _, t := range tasks {
 		for _, c := range t.Changes {
 			if c.Repo == repo && c.Number == number {
+				if to != "" {
+					return m.move(ctx, t, c, to)
+				}
 				if split {
 					return m.split(ctx, t, c)
 				}
 				return t, m.ensure(ctx, t)
 			}
 		}
+	}
+	if to != "" {
+		return store.Task{}, fmt.Errorf("%s#%d is in no task to move it from", repo, number)
 	}
 	if split {
 		return store.Task{}, fmt.Errorf("%s#%d is in no task to split it from; `puffin pr %d` makes one for it", repo, number, number)
@@ -467,20 +474,8 @@ func (m *Manager) Review(ctx context.Context, repo string, number int, split boo
 // the task's is the same piece of work, and the next cycle would bring it
 // back. And a branch has one worktree, so the task must not be standing on it.
 func (m *Manager) split(ctx context.Context, t store.Task, c store.TaskChange) (store.Task, error) {
-	if err := splittable(t, c); err != nil {
+	if err := m.leaving(ctx, t, c); err != nil {
 		return t, err
-	}
-	for _, w := range t.Worktrees {
-		if w.Repo.Name != c.Repo {
-			continue
-		}
-		on := w.Ref
-		if info := git.Inspect(ctx, w.Path); info != nil {
-			on = info.Branch
-		}
-		if on == c.Head {
-			return t, fmt.Errorf("%s has %s checked out in %s; put that worktree on another branch first", t.Slug, c.Head, filepath.Base(w.Path))
-		}
 	}
 	mine, err := m.store.Changes(ctx, store.RoleAuthor)
 	if err != nil {
@@ -494,6 +489,52 @@ func (m *Manager) split(ctx context.Context, t store.Task, c store.TaskChange) (
 		}
 	}
 	return t, fmt.Errorf("%s#%d is not one of yours to carry on with", c.Repo, c.Number)
+}
+
+// move gives one of a task's pull requests to another task that is already
+// there, under the rules a split has. Nothing is made: the task it joins
+// keeps the worktrees it has, and can check the branch out in one.
+func (m *Manager) move(ctx context.Context, t store.Task, c store.TaskChange, to string) (store.Task, error) {
+	target, err := m.store.Task(ctx, to)
+	if err != nil {
+		return t, err
+	}
+	if target.ID == t.ID {
+		return t, fmt.Errorf("#%d is already in %s", c.Number, t.Slug)
+	}
+	if target.State != store.TaskOpen {
+		return t, fmt.Errorf("%s is not open; `puffin reopen %s` first", target.Slug, target.Slug)
+	}
+	if err := m.leaving(ctx, t, c); err != nil {
+		return t, err
+	}
+	step(ctx, "moving #%d from %s to %s", c.Number, t.Slug, target.Slug)
+	if err := m.store.GiveChange(ctx, c.ID, target.ID); err != nil {
+		return t, err
+	}
+	m.syncSoon(ctx)
+	return m.store.Task(ctx, target.Slug)
+}
+
+// leaving says why a pull request cannot leave its task, if it cannot: it is
+// not one that stands alone, or the task is standing on its branch.
+func (m *Manager) leaving(ctx context.Context, t store.Task, c store.TaskChange) error {
+	if err := splittable(t, c); err != nil {
+		return err
+	}
+	for _, w := range t.Worktrees {
+		if w.Repo.Name != c.Repo {
+			continue
+		}
+		on := w.Ref
+		if info := git.Inspect(ctx, w.Path); info != nil {
+			on = info.Branch
+		}
+		if on == c.Head {
+			return fmt.Errorf("%s has %s checked out in %s; put that worktree on another branch first", t.Slug, c.Head, filepath.Base(w.Path))
+		}
+	}
+	return nil
 }
 
 // splittable says why a pull request cannot leave its task, if it cannot.

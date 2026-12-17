@@ -462,7 +462,7 @@ func (d *daemon) review(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	q := r.URL.Query()
 	number, _ := strconv.Atoi(q.Get("number"))
-	t, err := d.tasks.Review(ctx, q.Get("repo"), number, q.Get("split") != "")
+	t, err := d.tasks.Review(ctx, q.Get("repo"), number, q.Get("split") != "", q.Get("to"))
 	finish(ctx, t, err)
 }
 

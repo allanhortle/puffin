@@ -130,4 +130,9 @@ T2 b.go:9 (outdated)
 	if !strings.Contains(all, "alice (wants changes): Two things.") || strings.Contains(all, "build link") || !strings.Contains(all, "T3 c.go:1 (resolved)") {
 		t.Errorf("with everything:\n%s", all)
 	}
+	d.Conversation[0].Open = true
+	open := brief(d, true, false, config.Read{})
+	if !strings.Contains(open, "3 open threads, 1 resolved\nalice (wants changes) (open until asked to review again): Two things.\n") || strings.Contains(open, "build link") {
+		t.Errorf("with a request for changes standing:\n%s", open)
+	}
 }

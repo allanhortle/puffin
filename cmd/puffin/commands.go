@@ -191,14 +191,18 @@ the review. OWNER/REPO#N if N alone is ambiguous.
 
 With --split, one of yours that shares a task with other pull requests
 leaves it for a task of its own, with a fresh worktree on its branch. It must
-not be stacked with the others, nor checked out in the task it leaves.`,
+not be stacked with the others, nor checked out in the task it leaves.
+
+With --to, it leaves for a task that is already there instead, under the same
+two rules. Nothing is made: that task keeps the worktrees it has.`,
 			args: one,
 			flags: func(f *pflag.FlagSet) {
 				f.Bool("split", false, "give it a task of its own, out of the one it shares")
+				f.String("to", "", "move it to `TASK`, out of the one it shares")
 			},
 			run: func(flags flagMap, rest []string) error {
 				_, split := flags["--split"]
-				return reviewCommand(first(rest), split)
+				return reviewCommand(first(rest), split, last(flags["--to"]))
 			},
 		},
 		{
@@ -427,7 +431,7 @@ Read by anything but a terminal, an agent say, it is plain and short, and
 each thread carries the id that ` + "`puffin resolve`" + ` takes.`,
 			args: one,
 			flags: func(f *pflag.FlagSet) {
-				f.Bool("unresolved", false, "only the threads still open")
+				f.Bool("unresolved", false, "only what is still open: threads, and requests for changes not yet asked to look again")
 				f.Bool("all", false, "with what bots posted under it too")
 			},
 			run: comments,

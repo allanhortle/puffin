@@ -161,6 +161,16 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestRequestForChangesIsUnresolvedUntilAskedAgain(t *testing.T) {
+	for asked, want := range map[string]int{"": 1, "alex": 1, "sam": 0} {
+		n := node("BLOCKED")
+		reviewed("CHANGES_REQUESTED", "User", "sam", asked)(&n)
+		if got := Authored(n).Unresolved; got != want {
+			t.Errorf("asked %q: %d unresolved, want %d", asked, got, want)
+		}
+	}
+}
+
 func TestChecksNameWhatIsWrong(t *testing.T) {
 	checks := Authored(node("BLOCKED",
 		run("lint", "FAILURE", 1, 10), run("build", "FAILURE", 1, 10), run("test", "SUCCESS", 1, 10),

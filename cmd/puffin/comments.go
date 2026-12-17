@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/glamour/styles"
@@ -75,8 +76,9 @@ func comments(flags flagMap, rest []string) error {
 	if !tty {
 		style = styles.NoTTYStyle
 	}
+	wrap := min(width-4, readMaxWidth)
 	renderer, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style),
-		glamour.WithWordWrap(min(width-4, readMaxWidth)))
+		glamour.WithWordWrap(wrap))
 	if err != nil {
 		return err
 	}
@@ -90,49 +92,56 @@ func comments(flags flagMap, rest []string) error {
 	}
 
 	var out bytes.Buffer
-	said := func(c github.Comment) {
-		parts := []string{paint("bold", or(c.Author, "ghost"))}
-		switch c.Verdict {
-		case "APPROVED":
-			parts = append(parts, paint("green", "approved"))
-		case "CHANGES_REQUESTED":
-			parts = append(parts, paint("red", "wants changes"))
-		case "DISMISSED":
-			parts = append(parts, grey("dismissed"))
-		}
-		parts = append(parts, grey(span(time.Since(c.At))+" ago"))
-		out.WriteString("  " + strings.Join(parts, "  ") + "\n")
-		if body := plainBody(c.Body, hide); body != "" {
-			out.WriteString(markdown(body))
+	// Each comment starts under a rule that carries who said it, so what is
+	// said and what is about it never run together.
+	ago := func(c github.Comment) segment { return segment{span(time.Since(c.At)) + " ago", "colour242"} }
+	body := func(c github.Comment) {
+		if text := plainBody(c.Body, hide); text != "" {
+			out.WriteString(markdown(text))
 		}
 		out.WriteString("\n")
 	}
-
-	open := 0
-	for _, t := range d.Threads {
-		if !t.Resolved {
-			open++
+	said := func(c github.Comment) {
+		parts := []segment{{or(c.Author, "ghost"), "bold"}}
+		switch c.Verdict {
+		case "APPROVED":
+			parts = append(parts, segment{"approved", "green"})
+		case "CHANGES_REQUESTED":
+			parts = append(parts, segment{"wants changes", "red"})
+			if c.Open {
+				parts = append(parts, segment{"open", "red"})
+			}
+		case "DISMISSED":
+			parts = append(parts, segment{"dismissed", "colour242"})
 		}
+		out.WriteString(rule(wrap, append(parts, ago(c))) + "\n")
+		body(c)
 	}
+
+	open, reviews := stillOpen(d)
 	id := fmt.Sprintf("%s#%d", d.Repo, d.Number)
 	if tty {
 		id = hyperlink(prURL(pr.PR{Repo: d.Repo, Number: d.Number}), id)
 	}
 	out.WriteString("\n  " + paint("bold", d.Title) + "\n  " + id + grey("  ·  ") +
-		plural(open, "open thread", "open threads") + grey("  ·  ") +
+		plural(open+reviews, "open thread", "open threads") + grey("  ·  ") +
 		strconv.Itoa(len(d.Threads)-open) + " resolved\n\n")
 
 	machines := 0
-	if !unresolved {
-		for _, c := range d.Conversation {
-			// What a machine posts under a pull request is a build link or a
-			// badge. One that reviews does it in the threads, which stay.
-			if !all && (c.Bot || stackComment.MatchString(c.Body)) {
-				machines++
-				continue
+	for _, c := range d.Conversation {
+		if unresolved {
+			if c.Open {
+				said(c)
 			}
-			said(c)
+			continue
 		}
+		// What a machine posts under a pull request is a build link or a
+		// badge. One that reviews does it in the threads, which stay.
+		if !all && (c.Bot || stackComment.MatchString(c.Body)) {
+			machines++
+			continue
+		}
+		said(c)
 	}
 	for _, t := range d.Threads {
 		if unresolved && t.Resolved {
@@ -142,19 +151,24 @@ func comments(flags flagMap, rest []string) error {
 		if t.Line != 0 {
 			where += ":" + strconv.Itoa(t.Line)
 		}
-		state := paint("red", "open")
+		// The thread's first comment carries the thread: one rule says who,
+		// how it stands, where and when, then the lines it is about, then
+		// what was said. Replies follow under rules of their own.
+		first := t.Comments[0]
+		parts := []segment{{or(first.Author, "ghost"), "bold"}, {"open", "red"}}
 		if t.Resolved {
-			state = paint("green", "resolved")
+			parts[1] = segment{"resolved", "green"}
 		}
 		if t.Outdated {
-			state += grey("  outdated")
+			parts = append(parts, segment{"outdated", "colour242"})
 		}
-		out.WriteString("  " + grey("── ") + paint("blue", where) + "  " + state + "\n")
+		parts = append(parts, segment{where, "blue"}, ago(first))
+		out.WriteString(rule(wrap, parts) + "\n")
 		if hunk := hunkTail(t.Hunk); hunk != "" {
-			out.WriteString(markdown("```diff\n" + hunk + "\n```"))
+			out.WriteString(markdown("```diff\n"+hunk+"\n```") + "\n")
 		}
-		out.WriteString("\n")
-		for _, c := range t.Comments {
+		body(first)
+		for _, c := range t.Comments[1:] {
 			said(c)
 		}
 	}
@@ -169,20 +183,53 @@ func comments(flags flagMap, rest []string) error {
 	return err
 }
 
+// segment is a piece of text in a rule, and the colour it is painted.
+type segment struct{ text, colour string }
+
+// rule is a line across the width with segments set into it near its start,
+// `── alice · approved · 2h ago ─────`, indented as the text under it is.
+func rule(width int, parts []segment) string {
+	const fill = "─"
+	var line strings.Builder
+	used := 3
+	line.WriteString("  " + paint("colour242", strings.Repeat(fill, 2)) + " ")
+	for i, p := range parts {
+		if i > 0 {
+			line.WriteString(paint("colour242", " · "))
+			used += 3
+		}
+		line.WriteString(paint(p.colour, p.text))
+		used += utf8.RuneCountInString(p.text)
+	}
+	line.WriteString(" " + paint("colour242", strings.Repeat(fill, max(2, width-used-1))))
+	return line.String()
+}
+
+// stillOpen counts what is waiting on an answer: the threads not resolved,
+// and the requests for changes whose reviewer has not been asked again.
+func stillOpen(d github.Discussion) (threads, reviews int) {
+	for _, t := range d.Threads {
+		if !t.Resolved {
+			threads++
+		}
+	}
+	for _, c := range d.Conversation {
+		if c.Open {
+			reviews++
+		}
+	}
+	return threads, reviews
+}
+
 // brief is a pull request's comments for an agent to read: nothing drawn, no
 // times, and each thread under the id that `puffin resolve` takes. The diff a
 // thread was started on is only given when the line it names is no longer
 // there to be read in the file.
 func brief(d github.Discussion, unresolved, all bool, hide config.Read) string {
 	var out strings.Builder
-	open := 0
-	for _, t := range d.Threads {
-		if !t.Resolved {
-			open++
-		}
-	}
+	open, reviews := stillOpen(d)
 	fmt.Fprintf(&out, "%s#%d %s\n%s, %d resolved\n", d.Repo, d.Number, d.Title,
-		plural(open, "open thread", "open threads"), len(d.Threads)-open)
+		plural(open+reviews, "open thread", "open threads"), len(d.Threads)-open)
 	said := func(c github.Comment, indent string) {
 		who := or(c.Author, "ghost")
 		switch c.Verdict {
@@ -190,6 +237,9 @@ func brief(d github.Discussion, unresolved, all bool, hide config.Read) string {
 			who += " (approved)"
 		case "CHANGES_REQUESTED":
 			who += " (wants changes)"
+			if c.Open {
+				who += " (open until asked to review again)"
+			}
 		}
 		body := plainBody(c.Body, hide)
 		if body == "" && c.Verdict == "" {
@@ -197,13 +247,14 @@ func brief(d github.Discussion, unresolved, all bool, hide config.Read) string {
 		}
 		out.WriteString(indent + who + ": " + strings.ReplaceAll(body, "\n", "\n"+indent+"  ") + "\n")
 	}
-	if !unresolved {
-		for _, c := range d.Conversation {
-			if !all && (c.Bot || stackComment.MatchString(c.Body)) {
-				continue
-			}
-			said(c, "")
+	for _, c := range d.Conversation {
+		if unresolved && !c.Open {
+			continue
 		}
+		if !unresolved && !all && (c.Bot || stackComment.MatchString(c.Body)) {
+			continue
+		}
+		said(c, "")
 	}
 	for _, t := range d.Threads {
 		if unresolved && t.Resolved {

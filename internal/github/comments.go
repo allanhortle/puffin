@@ -17,6 +17,10 @@ type Comment struct {
 	// Verdict is set on a review's own message: APPROVED, CHANGES_REQUESTED,
 	// COMMENTED or DISMISSED.
 	Verdict string
+	// Open is set on a request for changes that still stands and whose
+	// reviewer has not been asked to look again: the one thing said under a
+	// pull request that is waiting on an answer, as an unresolved thread is.
+	Open bool
 }
 
 // Thread is a conversation about a place in the diff.
@@ -47,7 +51,9 @@ const discussionQuery = `query($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       title
       comments(first: 100) { nodes { author { __typename login } body createdAt } }
-      reviews(first: 100) { nodes { author { __typename login } body state submittedAt } }
+      reviews(first: 100) { nodes { id author { __typename login } body state submittedAt } }
+      latestOpinionatedReviews(first: 30) { nodes { id state } }
+      reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login } } } }
       reviewThreads(first: 100) { nodes {
         id isResolved isOutdated path line originalLine diffSide
         comments(first: 50) { nodes { author { __typename login } body createdAt diffHunk } }
@@ -67,6 +73,7 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 			Typename string `json:"__typename"`
 			Login    string
 		}
+		ID          string
 		Body        string
 		CreatedAt   time.Time
 		SubmittedAt *time.Time
@@ -76,9 +83,14 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 	var reply struct {
 		Repository struct {
 			PullRequest *struct {
-				Title         string
-				Comments      struct{ Nodes []said }
-				Reviews       struct{ Nodes []said }
+				Title    string
+				Comments struct{ Nodes []said }
+				Reviews  struct{ Nodes []said }
+				// The verdict each reviewer has standing now.
+				LatestOpinionatedReviews struct{ Nodes []struct{ ID, State string } }
+				ReviewRequests           struct {
+					Nodes []struct{ RequestedReviewer *struct{ Login string } }
+				}
 				ReviewThreads struct {
 					Nodes []struct {
 						IsResolved, IsOutdated bool
@@ -111,6 +123,15 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 	for _, s := range p.Comments.Nodes {
 		d.Conversation = append(d.Conversation, comment(s))
 	}
+	standing, asked := map[string]bool{}, map[string]bool{}
+	for _, r := range p.LatestOpinionatedReviews.Nodes {
+		standing[r.ID] = r.State == "CHANGES_REQUESTED"
+	}
+	for _, r := range p.ReviewRequests.Nodes {
+		if r.RequestedReviewer != nil {
+			asked[r.RequestedReviewer.Login] = true
+		}
+	}
 	for _, s := range p.Reviews.Nodes {
 		// A review that only carried comments on lines says nothing of its
 		// own; its comments are in the threads. A pending one is unsent.
@@ -119,6 +140,7 @@ func (c *Client) Discuss(ctx context.Context, repo string, number int) (Discussi
 		}
 		c := comment(s)
 		c.At, c.Verdict = *s.SubmittedAt, s.State
+		c.Open = standing[s.ID] && !asked[c.Author]
 		d.Conversation = append(d.Conversation, c)
 	}
 	sort.SliceStable(d.Conversation, func(i, j int) bool { return d.Conversation[i].At.Before(d.Conversation[j].At) })

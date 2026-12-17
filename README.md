@@ -100,13 +100,14 @@ first words.
 
 Other ways to start:
 
-| Command               | What you get                                                                             |
-| --------------------- | ---------------------------------------------------------------------------------------- |
-| `puffin attach REPO`  | Another worktree in the task you are in, with its own window and agent.                  |
-| `puffin pr N`         | A task for an open pull request: your own to carry on with, or someone else's to review. |
-| `puffin pr N --split` | A task of its own for a pull request that shares one: a fresh worktree on its branch.    |
-| `puffin adopt [PATH]` | A new task made from an existing worktree, which is moved into it as it stands.          |
-| `puffin here [PATH]`  | A session in any directory, git or not. Closing it leaves the directory alone.           |
+| Command                 | What you get                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `puffin attach REPO`    | Another worktree in the task you are in, with its own window and agent.                  |
+| `puffin pr N`           | A task for an open pull request: your own to carry on with, or someone else's to review. |
+| `puffin pr N --split`   | A task of its own for a pull request that shares one: a fresh worktree on its branch.    |
+| `puffin pr N --to TASK` | Move a pull request that shares a task to another task that is already there.            |
+| `puffin adopt [PATH]`   | A new task made from an existing worktree, which is moved into it as it stands.          |
+| `puffin here [PATH]`    | A session in any directory, git or not. Closing it leaves the directory alone.           |
 
 ### Putting a task down, and finishing one
 
@@ -432,7 +433,13 @@ Claude Code hooks tell puffin what the agent in a pane is doing by calling
 | `UserPromptSubmit`, `PostToolUse` | `working` |
 | `Notification`                    | `waiting` |
 | `Stop`                            | `done`    |
+| `SessionStart`                    | `done`    |
 | `SessionEnd`                      | `off`     |
+
+`SessionStart` is matched on `startup|resume|clear`, not `compact`, which
+happens in the middle of a turn. Without it an agent that was started and
+never spoken to has no state, and a routine waits on it as though it were
+busy.
 
 ### What an agent is told without you
 

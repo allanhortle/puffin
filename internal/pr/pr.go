@@ -215,6 +215,11 @@ func Authored(n github.Node) PR {
 				p.Approved = append(p.Approved, r.Author.Login)
 			case r.State == "CHANGES_REQUESTED":
 				p.ChangesBy = append(p.ChangesBy, r.Author.Login)
+				// A request for changes is open like a thread is, and is
+				// settled by asking its reviewer to look again.
+				if !asked[r.Author.Login] {
+					p.Unresolved++
+				}
 			}
 		}
 	}
