@@ -77,6 +77,29 @@ func TestEmptyFileGivesDefaults(t *testing.T) {
 	}
 }
 
+func TestHideForAnAuthor(t *testing.T) {
+	cfg, err := Load(write(t, `
+read:
+  hide:
+    - 'everyone'
+    - author: cursor
+      patterns: ['cursor one', 'cursor two']
+    - author: someone
+      patterns: ['theirs']
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for author, want := range map[string]string{
+		"cursor": "everyone,cursor one,cursor two", "cursor[bot]": "everyone,cursor one,cursor two",
+		"Cursor": "everyone,cursor one,cursor two", "alice": "everyone", "": "everyone",
+	} {
+		if got := strings.Join(cfg.Read.HideFor(author), ","); got != want {
+			t.Errorf("%q: %s, want %s", author, got, want)
+		}
+	}
+}
+
 func TestPanesFor(t *testing.T) {
 	pane := func(command string) []Pane { return []Pane{{Command: command}} }
 	cfg := Config{

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/styles"
 	"golang.org/x/term"
 
 	"github.com/allanhortle/puffin/internal/api"
@@ -191,14 +190,13 @@ func readingText(t store.Task, now time.Time) string {
 }
 
 func renderMarkdown(text string) string {
-	width, style := 80, styles.NoTTYStyle
-	if term.IsTerminal(int(os.Stdout.Fd())) {
-		style = styles.DarkStyle
+	width, tty := 80, term.IsTerminal(int(os.Stdout.Fd()))
+	if tty {
 		if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 0 {
 			width = w
 		}
 	}
-	renderer, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style),
+	renderer, err := glamour.NewTermRenderer(markdownStyle(tty),
 		glamour.WithWordWrap(min(width-4, readMaxWidth)))
 	if err != nil {
 		return text + "\n"

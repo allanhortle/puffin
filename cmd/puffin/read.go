@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/styles"
 	"golang.org/x/term"
 
 	"github.com/allanhortle/puffin/internal/config"
@@ -78,14 +77,10 @@ func read(flags flagMap, rest []string) error {
 	}
 
 	cfg, _ := config.Load(paths.Config())
-	body, images := prepare(d.Body, cfg.Read)
+	body, images := prepare(d.Body, cfg.Read.HideFor(d.Author))
 	rendered := paint("colour242", "  No description.") + "\n"
 	if strings.TrimSpace(body) != "" {
-		style := styles.DarkStyle
-		if !tty {
-			style = styles.NoTTYStyle
-		}
-		r, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style), glamour.WithWordWrap(wrap))
+		r, err := glamour.NewTermRenderer(markdownStyle(tty), glamour.WithWordWrap(wrap))
 		if err != nil {
 			return err
 		}
@@ -229,9 +224,9 @@ var (
 // and each picture is
 // taken out and left as a marker on a line of its own, to be drawn in its
 // place. A picture inside a table is drawn once the table ends.
-func prepare(body string, show config.Read) (string, []picture) {
+func prepare(body string, hide []string) (string, []picture) {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
-	for _, pattern := range show.Hide {
+	for _, pattern := range hide {
 		// One that does not compile is somebody's typo in the config, and
 		// not a reason to show nothing.
 		if cut, err := regexp.Compile(pattern); err == nil {

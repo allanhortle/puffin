@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/glamour/styles"
 	"golang.org/x/term"
 
 	"github.com/allanhortle/puffin/internal/config"
@@ -72,13 +71,8 @@ func comments(flags flagMap, rest []string) error {
 			width = w
 		}
 	}
-	style := styles.DarkStyle
-	if !tty {
-		style = styles.NoTTYStyle
-	}
 	wrap := min(width-4, readMaxWidth)
-	renderer, err := glamour.NewTermRenderer(glamour.WithStandardStyle(style),
-		glamour.WithWordWrap(wrap))
+	renderer, err := glamour.NewTermRenderer(markdownStyle(tty), glamour.WithWordWrap(wrap))
 	if err != nil {
 		return err
 	}
@@ -96,7 +90,7 @@ func comments(flags flagMap, rest []string) error {
 	// said and what is about it never run together.
 	ago := func(c github.Comment) segment { return segment{span(time.Since(c.At)) + " ago", "colour242"} }
 	body := func(c github.Comment) {
-		if text := plainBody(c.Body, hide); text != "" {
+		if text := plainBody(c, hide); text != "" {
 			out.WriteString(markdown(text))
 		}
 		out.WriteString("\n")
@@ -241,7 +235,7 @@ func brief(d github.Discussion, unresolved, all bool, hide config.Read) string {
 				who += " (open until asked to review again)"
 			}
 		}
-		body := plainBody(c.Body, hide)
+		body := plainBody(c, hide)
 		if body == "" && c.Verdict == "" {
 			return
 		}
@@ -326,8 +320,8 @@ func or(s, fallback string) string {
 
 // plainBody is a comment as Markdown the renderer draws well, with its
 // pictures as links: a list of comments does not draw them.
-func plainBody(body string, hide config.Read) string {
-	text, pictures := prepare(body, hide)
+func plainBody(c github.Comment, hide config.Read) string {
+	text, pictures := prepare(c.Body, hide.HideFor(c.Author))
 	text = markerText.ReplaceAllStringFunc(text, func(m string) string {
 		n, _ := strconv.Atoi(markerText.FindStringSubmatch(m)[1])
 		if n >= len(pictures) {

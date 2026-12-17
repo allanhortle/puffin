@@ -107,7 +107,7 @@ func (f *feed) fetch() {
 	cfg, _ := config.Load(paths.Config())
 	said := func(c github.Comment) card {
 		out := card{author: "@" + or(c.Author, "ghost")}
-		out.summary, out.more = cardText(plainBody(c.Body, cfg.Read))
+		out.summary, out.more = cardText(plainBody(c, cfg.Read))
 		if out.summary == "" {
 			out.summary = "(nothing but a picture)"
 		}

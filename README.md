@@ -412,8 +412,11 @@ every setting.
   it conflicts with. Empty tells it nothing.
 - `read: hide:` is a list of regular expressions. Whatever they match is cut
   from descriptions and comments before `puffin read` and `puffin comments`
-  draw them. It has no default. The example hides Cursor's summary block and
-  the buttons and signature under each Cursor Bugbot comment.
+  draw them. An entry is a pattern, for anyone, or an `author` with a list of
+  `patterns` that cut only what that login wrote, matched in any case and
+  with or without `[bot]`. It has no default. The example hides Cursor's
+  summary block, and cuts each Cursor Bugbot comment down to its
+  description.
 
 ### tmux
 

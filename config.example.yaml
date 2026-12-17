@@ -112,6 +112,9 @@ read:
   hide:
     # Cursor's summary block in a description.
     - '(?s)<!--\s*CURSOR_SUMMARY\s*-->.*?<!--\s*/CURSOR_SUMMARY\s*-->'
-    # The buttons and signature under a Cursor Bugbot comment.
-    - '(?s)<div><a href="https://cursor\.com/.*?</div>'
-    - '(?s)<sup>Reviewed by \[Cursor Bugbot\].*?</sup>'
+    # Patterns under an author cut only what that login wrote. Here Cursor
+    # Bugbot's comments are cut down to the description it marks.
+    - author: cursor
+      patterns:
+        - '(?s)\A.*<!--\s*DESCRIPTION START\s*-->'
+        - '(?s)<!--\s*DESCRIPTION END\s*-->.*\z'

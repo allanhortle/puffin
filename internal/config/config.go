@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -146,7 +147,38 @@ type Read struct {
 	// Regular expressions for what to cut out of a description or a comment
 	// before it is drawn: a block a bot fills in, the buttons and signature
 	// it ends every comment with. Nothing is hidden unless the config says so.
-	Hide []string `yaml:"hide"`
+	Hide []Hide `yaml:"hide"`
+}
+
+// Hide is patterns to cut, from what anyone wrote or from what one author
+// did. In the file it is a pattern alone, for anyone, or an author with a
+// list of patterns.
+type Hide struct {
+	Author   string   `yaml:"author"`
+	Patterns []string `yaml:"patterns"`
+}
+
+func (h *Hide) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		h.Patterns = []string{n.Value}
+		return nil
+	}
+	type plain Hide
+	return n.Decode((*plain)(h))
+}
+
+// HideFor is the patterns that apply to what author wrote: those for anyone,
+// and those for that author. A bot's login is matched with or without its
+// [bot], and in any case.
+func (r Read) HideFor(author string) []string {
+	who := func(s string) string { return strings.ToLower(strings.TrimSuffix(s, "[bot]")) }
+	var out []string
+	for _, h := range r.Hide {
+		if h.Author == "" || who(h.Author) == who(author) {
+			out = append(out, h.Patterns...)
+		}
+	}
+	return out
 }
 
 // Load reads the file at path. A missing file is not an error: every setting
