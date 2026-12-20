@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strings"
 
 	"github.com/allanhortle/puffin/internal/github"
 )
@@ -72,6 +73,23 @@ var labels = map[string]Label{
 	ReviewRequested: {"review", "?", "red"},
 	ReviewUpdated:   {"updated", "?", "red"},
 	Reviewed:        {"reviewed", "?", "blue"},
+}
+
+// LetterOf is the letter for a status word, as a tab shows it, or the word's
+// first letter for one that is no pull request's status, such as local.
+func LetterOf(word string) string {
+	if word == draft.Word {
+		return draft.Letter
+	}
+	for _, l := range labels {
+		if l.Word == word {
+			return l.Letter
+		}
+	}
+	if word == "" {
+		return ""
+	}
+	return strings.ToUpper(word[:1])
 }
 
 // LabelOf is how a status is drawn.

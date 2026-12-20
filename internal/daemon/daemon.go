@@ -98,6 +98,9 @@ func Run(ctx context.Context, opts Options) error {
 		defer polling.Done()
 		d.poller.run(ctx)
 	}()
+	if opts.Config.Companion.URL != "" {
+		go newCompanion(d, tm).run(ctx)
+	}
 	// A stopped daemon takes its letters down with it rather than leaving
 	// stale ones on the bar. Deferred, so it also runs when the
 	// server fails; and after the poller has finished, so nothing redraws

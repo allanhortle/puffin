@@ -70,6 +70,36 @@ func (c Client) Attached(ctx context.Context) (bool, error) {
 	return len(lines(out)) > 0, nil
 }
 
+// Focused is the client most recently typed in, and the session it is on:
+// where I am, for whatever acts on it from outside tmux.
+func (c Client) Focused(ctx context.Context) (client, session string, err error) {
+	out, err := c.Run(ctx, "list-clients", "-F", "#{client_activity} #{client_name} #{client_session}")
+	if err != nil {
+		return "", "", err
+	}
+	latest := -1
+	for _, line := range lines(out) {
+		f := strings.SplitN(line, " ", 3)
+		if len(f) != 3 {
+			continue
+		}
+		at, _ := strconv.Atoi(f[0])
+		if at > latest {
+			latest, client, session = at, f[1], f[2]
+		}
+	}
+	if client == "" {
+		return "", "", errors.New("nobody is attached to tmux")
+	}
+	return client, session, nil
+}
+
+// Notify shows a message on a client's status line for a few seconds.
+func (c Client) Notify(ctx context.Context, client, message string) error {
+	_, err := c.Run(ctx, "display-message", "-c", client, "-d", "3000", message)
+	return err
+}
+
 // Watched is every session a client is on: the ones somebody may be looking
 // at, or typing in.
 func (c Client) Watched(ctx context.Context) (map[string]bool, error) {

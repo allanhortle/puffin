@@ -418,6 +418,42 @@ every setting.
   summary block, and cuts each Cursor Bugbot comment down to its
   description.
 
+### Stream Deck
+
+With `companion:` set, the daemon puts the open tasks on a Stream Deck run by
+[Bitfocus Companion](https://bitfocus.io/companion), the ones waiting on you
+first, and pressing a key switches tmux to its task. puffin draws nothing: it
+puts the board in a custom variable, as JSON keyed by `row/column`, and each
+button reads its own entry. In Companion:
+
+1. Make a custom variable named `puffin` (a User Value).
+2. Add a **Generic: HTTP Requests** connection.
+3. Design one button. Its layers read their entry with expressions such as
+   ``jsonpath($(custom:puffin), `$['${$(this:row)}/${$(this:column)}'].name`)``;
+   each entry has `name`, `slug`, `letter`, `word`, `status`, `agent`,
+   `numbers` (open threads and stack, as `•2+4`), `mark`, `colour` (as
+   `#rrggbb`), `icon` and `icon_white` (the status as a PNG for an image
+   layer, in its colour or white), `kind`, `author`, `threads` and `stack`.
+   `icons:` names a folder of your own icons, one PNG per status word
+   (`ready.png`, `draft.png`…), in place of puffin's 1-bit pixel set: each is
+   cropped to its drawing, scaled up in whole pixels, and its dark lines
+   coloured, so 1-bit pixel art stays sharp. Its press action
+   is a GET to
+   `http://127.0.0.1:7690/press?row=$(this:row)&column=$(this:column)`.
+4. Name that key as `master`. puffin copies it over every other key, and
+   again whenever it changes. This reads Companion's database and uses the
+   API its own interface does, neither of them published, so a Companion
+   upgrade may break it.
+
+Fixed keys can be any other buttons, each a GET to the same port. They act on
+the session you are in, and say what they did on tmux's status line:
+
+| Path                   | What it does                                                         |
+| ---------------------- | -------------------------------------------------------------------- |
+| `/snooze`              | Snoozes the task you are in, or wakes it.                            |
+| `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does. |
+| `/open?session=NAME`   | Goes to a session: a task's, brought back if gone, or any other, made in your home directory if there is none. |
+
 ### tmux
 
 In `.tmux.conf`:

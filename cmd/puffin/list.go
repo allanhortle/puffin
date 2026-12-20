@@ -24,34 +24,11 @@ type entry struct {
 }
 
 // entries is the one list: my tasks and the reviews asked of me, whatever is
-// waiting on me first. A review request counts as waiting on me, and follows
-// the tasks that are.
+// waiting on me first, in the order task.Entries gives.
 func entries(tasks []store.Task, asked []pr.PR) []entry {
-	tasked := map[string]bool{}
-	for _, t := range tasks {
-		for _, c := range t.Changes {
-			tasked[prKey(c.Repo, c.Number)] = true
-		}
-	}
 	var out []entry
-	reviews := func() {
-		for i, p := range asked {
-			if !tasked[prKey(p.Repo, p.Number)] {
-				out = append(out, entry{review: &asked[i]})
-			}
-		}
-	}
-	placed := false
-	for i, t := range tasks {
-		// What could merge is over everything, the reviews too.
-		if rank := task.Rank(t); !placed && rank > task.Mine && rank != task.Ready {
-			reviews()
-			placed = true
-		}
-		out = append(out, entry{task: &tasks[i]})
-	}
-	if !placed {
-		reviews()
+	for _, e := range task.Entries(tasks, asked) {
+		out = append(out, entry{task: e.Task, review: e.Review})
 	}
 	return out
 }

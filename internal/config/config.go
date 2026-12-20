@@ -76,6 +76,34 @@ type Config struct {
 	Repo map[string]Repo `yaml:"repos"`
 	// How `puffin read` shows a description.
 	Read Read `yaml:"read"`
+	// A Stream Deck driven by Bitfocus Companion, as a board of tasks.
+	Companion Companion `yaml:"companion"`
+}
+
+// Companion is a Stream Deck under Bitfocus Companion showing the tasks, the
+// ones waiting on me first, one to a key. Pressing a key goes to its task.
+// Nothing is sent while URL is empty.
+type Companion struct {
+	// Where Companion answers, such as http://127.0.0.1:8000.
+	URL string `yaml:"url"`
+	// The page the keys are on.
+	Page int `yaml:"page"`
+	// The keys, in order, as "row/column" counted from 0.
+	Keys []string `yaml:"keys"`
+	// The custom variable the board is put in, as JSON keyed by
+	// "row/column": puffin unless set. It must already be made in Companion.
+	Variable string `yaml:"variable"`
+	// Where puffin listens for a key's press, such as 127.0.0.1:7690. Each
+	// button sends GET /press?row=$(this:row)&column=$(this:column) there.
+	Listen string `yaml:"listen"`
+	// The app brought to the front after a press, such as Ghostty.
+	Focus string `yaml:"focus"`
+	// A folder of status icons to use instead of puffin's, one PNG for each
+	// status word named for it: ready.png, draft.png and so on.
+	Icons string `yaml:"icons"`
+	// A key, as "row/column", whose button is the design for all of them.
+	// Whenever it changes in Companion it is copied over every other key.
+	Master string `yaml:"master"`
 }
 
 // Repo is what a fresh worktree of one repository needs before it is usable,
