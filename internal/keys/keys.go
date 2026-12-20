@@ -1,5 +1,6 @@
-// Package keys holds a modifier key down and lets it go, as if a finger did:
-// for a Stream Deck key held to talk to a dictation app that listens for one.
+// Package keys presses keys as if a finger did, for Stream Deck keys: a
+// modifier held for as long as the button is, to talk to a dictation app
+// that listens for one, and an ordinary key tapped, such as enter.
 package keys
 
 import (
@@ -43,6 +44,18 @@ func Names() string {
 	}
 	sort.Strings(names)
 	return strings.Join(names, ", ")
+}
+
+// taps is the ordinary keys that can be tapped, by their macOS key code.
+var taps = map[string]uint16{"enter": 36, "escape": 53, "tab": 48, "space": 49}
+
+// Tap presses an ordinary key once, as a finger would: down, then up.
+func Tap(name string) error {
+	code, ok := taps[name]
+	if !ok {
+		return fmt.Errorf("%q is no key puffin can tap: one of enter, escape, tab, space", name)
+	}
+	return tap(code)
 }
 
 // Press holds a key down, or lets it go.

@@ -447,8 +447,9 @@ button reads its own entry. In Companion:
 
 Fixed keys can be any other buttons, each a GET to the same port. They act on
 the session you are in, and say what they did on tmux's status line. The
-board carries snooze, approve and a microphone under their names, `$.snooze`,
-`$.approve` and `$.mic` (with an `icon_on` for while it is held), with an `icon`, `icon_white`, `colour` and `name` saying what a
+board carries snooze, approve, a microphone, a settings cog and enter under
+their names, `$.snooze`, `$.approve`, `$.mic` (with an `icon_on` for while
+it is held), `$.settings` and `$.enter`, with an `icon`, `icon_white`, `colour` and `name` saying what a
 press would do where you are (`wake` on a snoozed task, `approve #10227` on a
 review), and `active` false, in grey, when it would do nothing:
 
@@ -458,6 +459,7 @@ review), and `active` false, in grey, when it would do nothing:
 | `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does. |
 | `/open?session=NAME`   | Goes to a session: a task's, brought back if gone, or any other, made in your home directory if there is none. |
 | `/hold?key=KEY&state=down` / `up` | Holds a modifier key, such as `right_cmd`, until `up`: a button's press and release, for a dictation app's hold-to-talk key. Let go after two minutes regardless. Needs Accessibility access for the app puffin runs under. |
+| `/tap?key=KEY` | Taps `enter`, `escape`, `tab` or `space` once, into whatever app is in front, as the key on a keyboard would. |
 
 ### tmux
 

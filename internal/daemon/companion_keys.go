@@ -23,6 +23,14 @@ func (c *companion) fixedKeys(mux *http.ServeMux) {
 	mux.HandleFunc("/snooze", c.act(c.snoozeHere))
 	mux.HandleFunc("/approve", c.act(c.approveHere))
 	mux.HandleFunc("/hold", c.hold)
+	mux.HandleFunc("/tap", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("key")
+		if err := keys.Tap(name); err != nil {
+			slog.Warn("companion: tapping a key failed", "key", name, "err", err)
+			go c.report(func(context.Context) (string, error) { return "", err })
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/open", func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("session")
 		if name == "" {
@@ -193,8 +201,8 @@ func (c *companion) open(ctx context.Context, name string) error {
 
 // fixedBoard is the fixed keys as the board carries them, under their own
 // names rather than a row and column, since they are wherever I put them:
-// $.snooze, $.approve and $.mic. Each says what pressing it would do in the session
-// I am in, and is grey when it would do nothing.
+// $.snooze, $.approve, $.mic, $.settings and $.enter. Each says what pressing it would do in the session
+// I am in. They are white, and grey when a press would do nothing.
 func (c *companion) fixedBoard(ctx context.Context, open []store.Task) map[string]Key {
 	var here *store.Task
 	if _, session, err := c.tmux.Focused(ctx); err == nil {
@@ -204,29 +212,38 @@ func (c *companion) fixedBoard(ctx context.Context, open []store.Task) map[strin
 			}
 		}
 	}
-	fixed := func(name, icon, colour string, active bool) Key {
+	// White, since colour on the deck is for a task's status; grey when a
+	// press would do nothing.
+	fixed := func(name, icon string, active bool) Key {
+		colour := "#ffffff"
 		if !active {
-			colour = keyColours["colour242"]
+			colour = fixedDisabled
 		}
 		return Key{Kind: "fixed", Name: name, Word: name, Active: active, Colour: colour,
 			Icon: c.icons.of(icon, colour), IconWhite: c.icons.of(icon, "")}
 	}
 
-	snooze := fixed("snooze", "key-snooze", keyColours["blue"], here != nil && here.Routine == nil)
+	snooze := fixed("snooze", "key-snooze", here != nil && here.Routine == nil)
 	if here != nil && task.Snoozed(*here) {
-		snooze = fixed("wake", "key-wake", keyColours["yellow"], true)
+		snooze = fixed("wake", "key-wake", true)
 	}
-	approve := fixed("approve", "key-approve", keyColours["green"], false)
+	approve := fixed("approve", "key-approve", false)
 	if here != nil {
 		if sum := task.Summarise(*here); sum.Number != 0 && sum.Author != "" {
-			approve = fixed("approve", "key-approve", keyColours["green"], true)
+			approve = fixed("approve", "key-approve", true)
 			approve.Name = fmt.Sprintf("approve #%d", sum.Number)
 			approve.Author = sum.Author
 		}
 	}
 	// The microphone is held for as long as I talk, and is the same
 	// wherever I am. Its icon_on is for the button while it is held.
-	mic := fixed("mic", "key-mic", keyColours["red"], true)
-	mic.IconOn = c.icons.of("key-mic-on", keyColours["red"])
-	return map[string]Key{"snooze": snooze, "approve": approve, "mic": mic}
+	mic := fixed("mic", "key-mic", true)
+	mic.IconOn = c.icons.of("key-mic-on", mic.Colour)
+	// A settings cog, for whatever key goes to a session of my own.
+	settings := fixed("settings", "key-settings", true)
+	enter := fixed("enter", "key-enter", true)
+	return map[string]Key{"snooze": snooze, "approve": approve, "mic": mic, "settings": settings, "enter": enter}
 }
+
+// fixedDisabled is a fixed key's grey, light enough to see on a dark key.
+const fixedDisabled = "#6a6a6a"

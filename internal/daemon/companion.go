@@ -207,10 +207,11 @@ func (c *companion) reviewKey(p pr.PR) Key {
 
 var agentMarks = map[string]string{task.AgentWorking: "~", task.AgentWaiting: "?", task.AgentDone: "•"}
 
-// The colours of the list's words, dark enough that white reads on each.
+// The colours of the list's words, bright, for icons on a dark key. Grey is
+// for what is not moving, and stays quiet.
 var keyColours = map[string]string{
-	"red": "#be2a29", "green": "#2d7a1b", "yellow": "#9a7800", "blue": "#2a5a9a",
-	"magenta": "#7a3d80", "cyan": "#0e6a70", "white": "#5a5a5a", "colour242": "#3a3a3a",
+	"red": "#ff4444", "green": "#3ee05a", "yellow": "#ffd21f", "blue": "#3d9cff",
+	"magenta": "#d96bff", "cyan": "#22e0e0", "white": "#e8e8e8", "colour242": "#7a7a7a",
 }
 
 // keyName is as much of a task's name as fits a key: its words, without a
