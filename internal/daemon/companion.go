@@ -45,9 +45,10 @@ type companion struct {
 	ctx   context.Context // the daemon's, which a review started by a press outlives the press under
 
 	mu    sync.Mutex
-	shown map[string]task.Entry // key -> what it shows, so a press goes where it says
-	sent  []byte                // the board as Companion was last sent it
-	at    time.Time             // when it was last sent
+	shown map[string]task.Entry  // key -> what it shows, so a press goes where it says
+	held  map[string]*time.Timer // modifier keys held down, each let go when it runs out
+	sent  []byte                 // the board as Companion was last sent it
+	at    time.Time              // when it was last sent
 
 	masterCopied string // the master as it was when last copied
 	masterErr    string // the last thing that stopped a copy, said once
@@ -55,12 +56,14 @@ type companion struct {
 
 // Key is one key of the board, as a button's expressions read it.
 type Key struct {
-	Kind      string `json:"kind"`       // task, review (asked of me, no task yet), or empty
+	Kind      string `json:"kind"`       // task, review (asked of me, no task yet), fixed, or empty
+	Active    bool   `json:"active"`     // a fixed key: whether pressing it would do anything where I am
 	Name      string `json:"name"`       // the task's name, its ticket left off
 	Slug      string `json:"slug"`       // the task's name in full
 	Letter    string `json:"letter"`     // its status as a tab shows it
 	Icon      string `json:"icon"`       // its status as a picture in its colour, for an image layer: a PNG data URL
 	IconWhite string `json:"icon_white"` // the same in white, for one on its colour
+	IconOn    string `json:"icon_on"`    // a fixed key's icon while it is held, where it has one
 	Word      string `json:"word"`       // its status in words
 	Status    string `json:"status"`     // the word, then threads and stack: draft •1+5
 	Numbers   string `json:"numbers"`    // threads and stack alone: •1+5
@@ -74,13 +77,14 @@ type Key struct {
 
 func newCompanion(d *daemon, tm tmux.Client) *companion {
 	return &companion{cfg: d.opts.Config.Companion, d: d, tasks: d.tasks, tmux: tm, icons: newIconSet(d.opts.Config.Companion.Icons),
-		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}}
+		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}, held: map[string]*time.Timer{}}
 }
 
 // run keeps the board up to date until ctx ends, and listens for presses
 // alongside.
 func (c *companion) run(ctx context.Context) {
 	c.ctx = ctx
+	defer c.letGo()
 	if c.cfg.Listen != "" {
 		go c.listen(ctx)
 	}
@@ -128,6 +132,9 @@ func (c *companion) update(ctx context.Context) {
 			}
 		}
 		board[key] = k
+	}
+	for name, k := range c.fixedBoard(ctx, open) {
+		board[name] = k
 	}
 	body, _ := json.Marshal(board)
 

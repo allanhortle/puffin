@@ -37,3 +37,10 @@ pixels, and colours its black lines; its white fill is left clear.
 | new | Software_Speech_Bubble_Exclaimation_Mark_Quest_New |
 | broken | Software_Bug_Insect_Cockroach_Error_Report |
 | quiet | Media_Eyeball_Vision_Closed_Sleeping |
+| key-snooze | Software_Clock_Time_Wait_Alarm_Sleep_Wake_Up |
+| key-wake | Weather_Sun_Holy_Light_Rays_Summer_Season |
+| key-approve | Software_Checkbox_Checkmarked_Yes_Done_Todo |
+| key-mic | Media_Microphone_Voice_Audio_Recording |
+| key-mic-on | Media_Microphone_Voice_Audio_Recording_On |
+
+The `key-` ones are for the fixed keys rather than a status.

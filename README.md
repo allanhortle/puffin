@@ -446,13 +446,18 @@ button reads its own entry. In Companion:
    upgrade may break it.
 
 Fixed keys can be any other buttons, each a GET to the same port. They act on
-the session you are in, and say what they did on tmux's status line:
+the session you are in, and say what they did on tmux's status line. The
+board carries snooze, approve and a microphone under their names, `$.snooze`,
+`$.approve` and `$.mic` (with an `icon_on` for while it is held), with an `icon`, `icon_white`, `colour` and `name` saying what a
+press would do where you are (`wake` on a snoozed task, `approve #10227` on a
+review), and `active` false, in grey, when it would do nothing:
 
 | Path                   | What it does                                                         |
 | ---------------------- | -------------------------------------------------------------------- |
 | `/snooze`              | Snoozes the task you are in, or wakes it.                            |
 | `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does. |
 | `/open?session=NAME`   | Goes to a session: a task's, brought back if gone, or any other, made in your home directory if there is none. |
+| `/hold?key=KEY&state=down` / `up` | Holds a modifier key, such as `right_cmd`, until `up`: a button's press and release, for a dictation app's hold-to-talk key. Let go after two minutes regardless. Needs Accessibility access for the app puffin runs under. |
 
 ### tmux
 

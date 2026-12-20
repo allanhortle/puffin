@@ -38,7 +38,7 @@ func TestEveryWordHasAnIcon(t *testing.T) {
 	puffins := newIconSet("")
 	words := []string{"ready", "building", "waiting", "blocked", "failing", "conflict", "changes", "comments",
 		"queued", "merged", "closed", "?", "review", "updated", "reviewed", "draft", "local", "explore", "here",
-		"snoozed", "setup", "new", "checking", "broken", "quiet"}
+		"snoozed", "setup", "new", "checking", "broken", "quiet", "key-snooze", "key-wake", "key-approve", "key-mic", "key-mic-on"}
 	for _, w := range words {
 		if icon := puffins.of(w, "#be2a29"); len(icon) < 100 || puffins.of(w, "") == icon {
 			t.Errorf("%s has no icon", w)
