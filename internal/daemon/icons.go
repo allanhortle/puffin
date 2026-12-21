@@ -19,11 +19,13 @@ import (
 // folder of my own, with one PNG for each word named for it, takes their
 // place.
 //
-// Either is drawn the same way. An icon's ink is its dark pixels, or all of
-// them where none is dark; its paper, any light pixels around dark ones, is
-// left clear. The drawing is cropped to what it covers, centred on a square,
-// and scaled up by whole pixels, so that pixel art stays sharp, then its ink
-// is put in the key's colour, or white.
+// Either is drawn the same way. The sprites are black lines round a white
+// fill, made for a light background; on a dark key the eye takes the fill
+// and loses the lines in the dark. So an icon's ink is its light pixels, or
+// all of them where none is light, and its dark lines are left clear. The
+// drawing is cropped to what it covers, centred on a square, and scaled up
+// by whole pixels, so that pixel art stays sharp, then its ink is put in the
+// key's colour, or white.
 //
 //go:embed icons/*.png
 var iconFiles embed.FS
@@ -91,23 +93,23 @@ func drawIcon(raw []byte, colour string) ([]byte, error) {
 
 	// Which pixels are ink, and how strongly.
 	b := src.Bounds()
-	alpha := func(x, y int) (a uint8, dark bool) {
+	alpha := func(x, y int) (a uint8, light bool) {
 		c := color.NRGBAModel.Convert(src.At(x, y)).(color.NRGBA)
 		lum := (299*int(c.R) + 587*int(c.G) + 114*int(c.B)) / 1000
-		return c.A, lum < 128
+		return c.A, lum >= 128
 	}
-	anyDark := false
-	for y := b.Min.Y; y < b.Max.Y && !anyDark; y++ {
+	anyLight := false
+	for y := b.Min.Y; y < b.Max.Y && !anyLight; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
-			if a, dark := alpha(x, y); a > 0 && dark {
-				anyDark = true
+			if a, light := alpha(x, y); a > 0 && light {
+				anyLight = true
 				break
 			}
 		}
 	}
 	isInk := func(x, y int) uint8 {
-		a, dark := alpha(x, y)
-		if anyDark && !dark {
+		a, light := alpha(x, y)
+		if anyLight && !light {
 			return 0
 		}
 		return a

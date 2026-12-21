@@ -8,14 +8,15 @@ and credited here because the author asks for it.
 
 Each is a 16×16 sprite as the pack ships it, under the name of the status it
 stands for. puffin crops it to its drawing, centres it, scales it up in whole
-pixels, and colours its black lines; its white fill is left clear.
+pixels, and colours its white fill; its black lines are left clear, as they
+would vanish on a dark key anyway.
 
 | Word | Sprite |
 | ---- | ------ |
 | ready | Software_Signs_Checkmark_Checkbox_Ticked_Todo |
 | building | Software_Hourglass_Sand_Time_Wait |
 | checking | Software_Hourglass_Sand_Time_Wait |
-| waiting | Software_Clock_Time_Wait_1 |
+| waiting | Software_Clock_Time_Wait_2 |
 | blocked | Emoji_Hand_Wave_Cursor_Pan_Open |
 | failing | Software_Warning_Sign_Circle_Crossout_Error_Bug_Crash |
 | conflict | Software_Warning_Sign_Triangle_Exclaimation_Mark_Error |
@@ -26,10 +27,10 @@ pixels, and colours its black lines; its white fill is left clear.
 | closed | Software_Sign_Crossout_Cancel_Forbidden_Illegal_1 |
 | unknown | Software_Warning_Sign_Circle_Question_Mark_Help |
 | review | Software_Speech_Bubble_Question_Mark_Quest_Return_Finished |
-| updated | Arrows_Reload_Refresh_Rotate_Clockwise |
+| updated | Software_Speech_Bubble_A_Language_Localization |
 | reviewed | Emoji_Hand_Thumbs_Up |
-| draft | Software_Notepad_Wordpad_Text_Editor |
-| local | Software_Terminal_Window_CMD_Command_Line_Development_Code_Programming |
+| draft | Software_File_Document_Page_Text_Word |
+| local | Software_File_Document_Page_Blank |
 | explore | Software_Magnifier_Zoom_Looking_Magnifying_Glass |
 | here | Software_File_Folder_Directory_Explorer |
 | snoozed | RPG_Debuff_Zzz_Sleep_Status |
@@ -39,10 +40,14 @@ pixels, and colours its black lines; its white fill is left clear.
 | quiet | Media_Eyeball_Vision_Closed_Sleeping |
 | key-snooze | RPG_Debuff_Zzz_Sleep_Status |
 | key-wake | Weather_Sun_Holy_Light_Rays_Summer_Season |
-| key-approve | Software_Checkbox_Checkmarked_Yes_Done_Todo |
+| key-approve | Emoji_Hand_Thumbs_Up |
 | key-mic | Media_Microphone_Voice_Audio_Recording |
 | key-mic-on | Media_Microphone_Voice_Audio_Recording_On |
 | key-settings | Software_Options_Settings_Cogwheel_Gear_Mechanics |
-| key-enter | Controller_Buttons_Start_Next_Play |
+| key-enter | Controller_Button_A |
 
-The `key-` ones are for the fixed keys rather than a status.
+| agent-working | RPG_Magic_Sparkles_Enchantment |
+| agent-waiting | Software_Warning_Sign_Circle_Question_Mark_Help |
+
+The `key-` ones are for the fixed keys rather than a status. The `agent-`
+ones take the place of a task's status while its agent works or asks.

@@ -56,12 +56,15 @@ type companion struct {
 
 // Key is one key of the board, as a button's expressions read it.
 type Key struct {
-	Kind      string `json:"kind"`       // task, review (asked of me, no task yet), fixed, or empty
-	Active    bool   `json:"active"`     // a fixed key: whether pressing it would do anything where I am
+	Kind    string `json:"kind"`    // task, review (asked of me, no task yet), fixed, or empty
+	Active  bool   `json:"active"`  // a fixed key: whether pressing it would do anything where I am
+	Focused bool   `json:"focused"` // a task's key: it is the session I am in
+
+	iconName  string // which icon it shows: its status's, or its agent's
 	Name      string `json:"name"`       // the task's name, its ticket left off
 	Slug      string `json:"slug"`       // the task's name in full
 	Letter    string `json:"letter"`     // its status as a tab shows it
-	Icon      string `json:"icon"`       // its status as a picture in its colour, for an image layer: a PNG data URL
+	Icon      string `json:"icon"`       // its status as a picture in its colour, orange on the session I am in, its agent's while it works or asks, for an image layer: a PNG data URL
 	IconWhite string `json:"icon_white"` // the same in white, for one on its colour
 	IconOn    string `json:"icon_on"`    // a fixed key's icon while it is held, where it has one
 	Word      string `json:"word"`       // its status in words
@@ -119,6 +122,7 @@ func (c *companion) update(ctx context.Context) {
 	}
 	list := task.Entries(open, asked.PRs)
 
+	_, here, _ := c.tmux.Focused(ctx)
 	board := map[string]Key{}
 	shown := map[string]task.Entry{}
 	for i, key := range c.cfg.Keys {
@@ -127,6 +131,12 @@ func (c *companion) update(ctx context.Context) {
 			shown[key] = list[i]
 			if list[i].Task != nil {
 				k = c.keyOf(*list[i].Task)
+				// The session I am in has its icon in orange, a colour no
+				// status has, so the key says where I am without the master
+				// having to ask.
+				if list[i].Task.Slug == here {
+					k.Focused, k.Icon = true, c.icons.of(k.iconName, focusColour)
+				}
 			} else {
 				k = c.reviewKey(*list[i].Review)
 			}
@@ -191,7 +201,13 @@ func (c *companion) keyOf(t store.Task) Key {
 	}
 	k := Key{Kind: "task", Author: s.Author, Name: keyName(t.Slug), Slug: t.Slug, Letter: pr.LetterOf(s.Word), Word: s.Word, Status: status, Numbers: s.Numbers(),
 		Agent: t.Agent, Mark: agentMarks[t.Agent], Colour: colour, Threads: s.Unresolved}
-	k.Icon, k.IconWhite = c.icons.of(s.Word, colour), c.icons.of(s.Word, "")
+	// An agent at work, or stopped to ask me something, is what the key
+	// shows: the pull request's state only matters once it has stopped.
+	k.iconName = s.Word
+	if icon, ok := agentIcons[t.Agent]; ok {
+		k.iconName = icon
+	}
+	k.Icon, k.IconWhite = c.icons.of(k.iconName, colour), c.icons.of(k.iconName, "")
 	if s.More > 0 {
 		k.Stack = s.More + 1
 	}
@@ -205,7 +221,14 @@ func (c *companion) reviewKey(p pr.PR) Key {
 		Author: p.Author, Colour: keyColours["red"]}
 }
 
+// agentIcons is the icon a key shows in place of its status's while its
+// agent is at work or asking me something.
+var agentIcons = map[string]string{task.AgentWorking: "agent-working", task.AgentWaiting: "agent-waiting"}
+
 var agentMarks = map[string]string{task.AgentWorking: "~", task.AgentWaiting: "?", task.AgentDone: "•"}
+
+// focusColour is the icon of the session I am in.
+const focusColour = "#ff8a00"
 
 // The colours of the list's words, bright, for icons on a dark key. Grey is
 // for what is not moving, and stays quiet.

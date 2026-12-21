@@ -38,7 +38,7 @@ func TestEveryWordHasAnIcon(t *testing.T) {
 	puffins := newIconSet("")
 	words := []string{"ready", "building", "waiting", "blocked", "failing", "conflict", "changes", "comments",
 		"queued", "merged", "closed", "?", "review", "updated", "reviewed", "draft", "local", "explore", "here",
-		"snoozed", "setup", "new", "checking", "broken", "quiet", "key-snooze", "key-wake", "key-approve", "key-mic", "key-mic-on", "key-settings", "key-enter"}
+		"snoozed", "setup", "new", "checking", "broken", "quiet", "key-snooze", "key-wake", "key-approve", "key-mic", "key-mic-on", "key-settings", "key-enter", "agent-working", "agent-waiting"}
 	for _, w := range words {
 		if icon := puffins.of(w, "#be2a29"); len(icon) < 100 || puffins.of(w, "") == icon {
 			t.Errorf("%s has no icon", w)
@@ -46,13 +46,13 @@ func TestEveryWordHasAnIcon(t *testing.T) {
 	}
 }
 
-// A 1-bit sprite is cropped to its drawing, scaled by whole pixels, its black
-// lines coloured and its white fill left clear.
+// A 1-bit sprite is cropped to its drawing, scaled by whole pixels, its
+// white fill coloured and its black lines left clear.
 func TestDrawPixelIcon(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 16, 16))
-	src.Set(2, 3, color.Black) // ink
-	src.Set(5, 3, color.Black) // ink: a drawing 4 wide, 1 high
-	src.Set(3, 3, color.White) // paper
+	src.Set(2, 3, color.White) // fill
+	src.Set(5, 3, color.White) // fill: a drawing 4 wide, 1 high
+	src.Set(3, 3, color.Black) // line
 	raw := &bytes.Buffer{}
 	_ = png.Encode(raw, src)
 	out, err := drawIcon(raw.Bytes(), "#ff0000")
@@ -65,9 +65,9 @@ func TestDrawPixelIcon(t *testing.T) {
 	}
 	at := func(x, y int) color.NRGBA { return color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA) }
 	if c := at(0, 36); c != (color.NRGBA{255, 0, 0, 255}) {
-		t.Errorf("ink is %v, want red", c)
+		t.Errorf("fill is %v, want red", c)
 	}
 	if c := at(30, 36); c.A != 0 {
-		t.Errorf("paper is %v, want clear", c)
+		t.Errorf("line is %v, want clear", c)
 	}
 }

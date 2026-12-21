@@ -433,11 +433,15 @@ button reads its own entry. In Companion:
    each entry has `name`, `slug`, `letter`, `word`, `status`, `agent`,
    `numbers` (open threads and stack, as `•2+4`), `mark`, `colour` (as
    `#rrggbb`), `icon` and `icon_white` (the status as a PNG for an image
-   layer, in its colour or white), `kind`, `author`, `threads` and `stack`.
+   layer, in its colour or white), `kind`, `author`, `threads`, `stack`,
+   and `focused`, true on the key of the session you are in, whose `icon`
+   is orange. While a task's agent is working or waiting on you, its `icon`
+   is the agent's (sparkles, or a question mark) rather than the status's.
    `icons:` names a folder of your own icons, one PNG per status word
    (`ready.png`, `draft.png`…), in place of puffin's 1-bit pixel set: each is
-   cropped to its drawing, scaled up in whole pixels, and its dark lines
-   coloured, so 1-bit pixel art stays sharp. Its press action
+   cropped to its drawing, scaled up in whole pixels, and its light fill
+   coloured, its dark lines left clear, so 1-bit pixel art stays sharp
+   and reads on a dark key. Its press action
    is a GET to
    `http://127.0.0.1:7690/press?row=$(this:row)&column=$(this:column)`.
 4. Name that key as `master`. puffin copies it over every other key, and
