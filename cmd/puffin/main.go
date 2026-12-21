@@ -958,17 +958,18 @@ func reviewLine(p pr.PR) pickRow {
 // pickLines is the one list as the finder takes it: each row behind a key
 // that says what Enter should act on.
 func pickLines() ([]string, error) {
-	all, err := ranked()
-	if err != nil {
-		return nil, err
-	}
 	ctx, cancel := timeout(clientTimeout)
 	defer cancel()
-	asked, err := daemonClient().Reviews(ctx)
+	c := daemonClient()
+	all, err := c.Tasks(ctx)
 	if err != nil {
 		return nil, err
 	}
-	rows := rowsOf(entries(all, asked.PRs))
+	asked, err := c.Reviews(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := rowsOf(listed(all, asked.PRs))
 	out := layOut(rows, 0)
 	for i, row := range rows {
 		out[i] = row.key + "\t" + out[i]
@@ -1016,18 +1017,19 @@ func printJSON(v any) error {
 }
 
 func pickJSON() error {
-	all, err := ranked()
+	ctx, cancel := timeout(clientTimeout)
+	defer cancel()
+	c := daemonClient()
+	all, err := c.Tasks(ctx)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := timeout(clientTimeout)
-	defer cancel()
-	asked, err := daemonClient().Reviews(ctx)
+	asked, err := c.Reviews(ctx)
 	if err != nil {
 		return err
 	}
 	rows := []jsonRow{}
-	for _, e := range entries(all, asked.PRs) {
+	for _, e := range listed(all, asked.PRs) {
 		rows = append(rows, e.json())
 	}
 	return printJSON(rows)

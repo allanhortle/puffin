@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -24,9 +23,9 @@ import (
 
 // How often the board is brought up to date, and how often it is sent again
 // whether or not it changed, for a Companion that has restarted and forgotten
-// it.
+// it. A press brings it up to date at once besides.
 const (
-	companionInterval = 3 * time.Second
+	companionInterval = time.Second
 	companionResend   = 30 * time.Second
 )
 
@@ -47,6 +46,7 @@ type companion struct {
 	mu    sync.Mutex
 	shown map[string]task.Entry  // key -> what it shows, so a press goes where it says
 	held  map[string]*time.Timer // modifier keys held down, each let go when it runs out
+	kick  chan struct{}          // a press asking for the board now
 	sent  []byte                 // the board as Companion was last sent it
 	at    time.Time              // when it was last sent
 
@@ -64,7 +64,7 @@ type Key struct {
 	Name      string `json:"name"`       // the task's name, its ticket left off
 	Slug      string `json:"slug"`       // the task's name in full
 	Letter    string `json:"letter"`     // its status as a tab shows it
-	Icon      string `json:"icon"`       // its status as a picture in its colour, orange on the session I am in, its agent's while it works or asks, for an image layer: a PNG data URL
+	Icon      string `json:"icon"`       // its status as a picture in its colour, green on the session I am in, its agent's while it works or asks, for an image layer: a PNG data URL
 	IconWhite string `json:"icon_white"` // the same in white, for one on its colour
 	IconOn    string `json:"icon_on"`    // a fixed key's icon while it is held, where it has one
 	Word      string `json:"word"`       // its status in words
@@ -80,7 +80,7 @@ type Key struct {
 
 func newCompanion(d *daemon, tm tmux.Client) *companion {
 	return &companion{cfg: d.opts.Config.Companion, d: d, tasks: d.tasks, tmux: tm, icons: newIconSet(d.opts.Config.Companion.Icons),
-		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}, held: map[string]*time.Timer{}}
+		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}, held: map[string]*time.Timer{}, kick: make(chan struct{}, 1)}
 }
 
 // run keeps the board up to date until ctx ends, and listens for presses
@@ -100,7 +100,17 @@ func (c *companion) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-c.kick:
 		}
+	}
+}
+
+// refresh has the board brought up to date now, for a press whose effect
+// should show without waiting for the next tick.
+func (c *companion) refresh() {
+	select {
+	case c.kick <- struct{}{}:
+	default: // one is already coming
 	}
 }
 
@@ -115,12 +125,13 @@ func (c *companion) update(ctx context.Context) {
 			open = append(open, t)
 		}
 	}
-	sort.SliceStable(open, func(i, j int) bool { return task.Before(open[i], open[j]) })
 	asked, err := c.d.poller.reviews(ctx)
 	if err != nil {
 		return
 	}
-	list := task.Entries(open, asked.PRs)
+	// The picker's list, finished tasks and all: the deck is another way of
+	// showing it, not a list of its own.
+	list := task.List(all, asked.PRs)
 
 	_, here, _ := c.tmux.Focused(ctx)
 	board := map[string]Key{}
@@ -131,9 +142,9 @@ func (c *companion) update(ctx context.Context) {
 			shown[key] = list[i]
 			if list[i].Task != nil {
 				k = c.keyOf(*list[i].Task)
-				// The session I am in has its icon in orange, a colour no
-				// status has, so the key says where I am without the master
-				// having to ask.
+				// The session I am in has its icon in green, ready's colour,
+				// so the key says where I am without the master having to
+				// ask. Its icon tells it from a ready key.
 				if list[i].Task.Slug == here {
 					k.Focused, k.Icon = true, c.icons.of(k.iconName, focusColour)
 				}
@@ -228,7 +239,7 @@ var agentIcons = map[string]string{task.AgentWorking: "agent-working", task.Agen
 var agentMarks = map[string]string{task.AgentWorking: "~", task.AgentWaiting: "?", task.AgentDone: "•"}
 
 // focusColour is the icon of the session I am in.
-const focusColour = "#ff8a00"
+const focusColour = "#3ee05a" // ready's green
 
 // The colours of the list's words, bright, for icons on a dark key. Grey is
 // for what is not moving, and stays quiet.
@@ -324,18 +335,24 @@ func (c *companion) listen(ctx context.Context) {
 			return
 		}
 		slug := e.Task.Slug
+		began := time.Now()
 		// As the picker does: going to a task brings its session back if it
 		// has gone, and is my turn at it, which reads a routine's news.
 		if _, err := c.tasks.Ensure(r.Context(), slug); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		ensured := time.Since(began)
 		if err := c.tmux.Switch(r.Context(), slug); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		switched := time.Since(began)
+		c.refresh()
 		c.focus(r.Context())
 		w.WriteHeader(http.StatusNoContent)
+		slog.Info("companion: pressed", "key", key, "task", slug, "ensure", ensured.Round(time.Millisecond),
+			"switch", switched.Round(time.Millisecond), "all", time.Since(began).Round(time.Millisecond))
 	})
 	c.fixedKeys(mux)
 	ln, err := net.Listen("tcp", c.cfg.Listen)

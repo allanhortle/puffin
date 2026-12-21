@@ -2,6 +2,7 @@ package task
 
 import (
 	"fmt"
+	"sort"
 
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
@@ -45,4 +46,14 @@ func Entries(tasks []store.Task, asked []pr.PR) []Entry {
 		reviews()
 	}
 	return out
+}
+
+// List is the one list from everything puffin holds: every task not swept,
+// finished ones included until they are, ranked, with the reviews asked of
+// me among them. The picker and the Stream Deck both show it, each in its
+// own way, so neither has anything the other lacks.
+func List(tasks []store.Task, asked []pr.PR) []Entry {
+	ranked := append([]store.Task(nil), tasks...)
+	sort.SliceStable(ranked, func(i, j int) bool { return Before(ranked[i], ranked[j]) })
+	return Entries(ranked, asked)
 }

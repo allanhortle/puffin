@@ -107,6 +107,7 @@ func (c *companion) report(do func(context.Context) (string, error)) {
 	ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 	defer cancel()
 	said, err := do(ctx)
+	c.refresh()
 	if err != nil {
 		slog.Warn("companion: a key failed", "err", err)
 		said = "puffin: " + err.Error()

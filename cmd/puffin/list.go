@@ -33,6 +33,16 @@ func entries(tasks []store.Task, asked []pr.PR) []entry {
 	return out
 }
 
+// listed is the one list, as task.List gives it to the picker and the
+// Stream Deck alike.
+func listed(tasks []store.Task, asked []pr.PR) []entry {
+	var out []entry
+	for _, e := range task.List(tasks, asked) {
+		out = append(out, entry{task: e.Task, review: e.Review})
+	}
+	return out
+}
+
 func prKey(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }
 
 // word is what the row starts with.

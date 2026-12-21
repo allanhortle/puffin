@@ -435,7 +435,7 @@ button reads its own entry. In Companion:
    `#rrggbb`), `icon` and `icon_white` (the status as a PNG for an image
    layer, in its colour or white), `kind`, `author`, `threads`, `stack`,
    and `focused`, true on the key of the session you are in, whose `icon`
-   is orange. While a task's agent is working or waiting on you, its `icon`
+   is green. While a task's agent is working or waiting on you, its `icon`
    is the agent's (sparkles, or a question mark) rather than the status's.
    `icons:` names a folder of your own icons, one PNG per status word
    (`ready.png`, `draft.png`…), in place of puffin's 1-bit pixel set: each is
