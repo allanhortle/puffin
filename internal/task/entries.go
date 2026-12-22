@@ -57,3 +57,28 @@ func List(tasks []store.Task, asked []pr.PR) []Entry {
 	sort.SliceStable(ranked, func(i, j int) bool { return Before(ranked[i], ranked[j]) })
 	return Entries(ranked, asked)
 }
+
+// Next is what to go to once a pull request has been dealt with: the top of
+// the list, passing over the row for that pull request, or nothing if the
+// list has nothing else.
+func Next(list []Entry, repo string, number int) (Entry, bool) {
+	for _, e := range list {
+		if e.Review != nil && e.Review.Repo == repo && e.Review.Number == number {
+			continue
+		}
+		if e.Task != nil && holds(*e.Task, repo, number) {
+			continue
+		}
+		return e, true
+	}
+	return Entry{}, false
+}
+
+func holds(t store.Task, repo string, number int) bool {
+	for _, c := range t.Changes {
+		if c.Repo == repo && c.Number == number {
+			return true
+		}
+	}
+	return false
+}

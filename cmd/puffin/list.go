@@ -211,7 +211,7 @@ func age(at string, now time.Time) string {
 }
 
 // with says who a pull request of mine is with: who is asked for a review,
-// and whose verdict stands. Nobody asked, on one that is out for review, is
+// and whose verdict stands. Nobody asked, on one that needs a review, is
 // the thing worth seeing, and is red.
 func with(p pr.PR) string {
 	var parts []string
@@ -221,7 +221,7 @@ func with(p pr.PR) string {
 	}
 	if len(asked) > 0 {
 		parts = append(parts, "asked "+strings.Join(asked, ", "))
-	} else if p.Status == pr.WaitingReview {
+	} else if p.Status == pr.Unasked {
 		parts = append(parts, paint("red", "nobody asked"))
 	}
 	for _, said := range []struct {

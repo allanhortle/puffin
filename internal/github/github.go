@@ -50,6 +50,7 @@ fragment prFull on PullRequest {
   ...prLight
   mergeable mergeStateStatus reviewDecision
   isInMergeQueue mergeQueueEntry { position }
+  autoMergeRequest { enabledAt }
   reviewThreads(first: 100) { nodes { isResolved } }
   reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login } } } }
   latestReviews(first: 30) { nodes { state commit { oid } author { __typename login } } }
@@ -179,6 +180,9 @@ type Node struct {
 	MergeQueueEntry  *struct {
 		Position int `json:"position"`
 	} `json:"mergeQueueEntry"`
+	AutoMergeRequest *struct {
+		EnabledAt time.Time `json:"enabledAt"`
+	} `json:"autoMergeRequest"`
 	ReviewThreads *struct {
 		Nodes []struct {
 			IsResolved bool `json:"isResolved"`

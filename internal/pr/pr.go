@@ -19,10 +19,13 @@ import (
 // whole of what the letter has to say: which human does not change what I do
 // next.
 const (
-	Ready            = "READY"
-	Building         = "BUILDING"
-	WaitingReview    = "WAITING_REVIEW"
-	WaitingMe        = "WAITING_ME"
+	Ready         = "READY"
+	Building      = "BUILDING"
+	WaitingReview = "WAITING_REVIEW"
+	WaitingMe     = "WAITING_ME"
+	// It needs a review and nobody is being asked for one, so it would wait
+	// for ever: asking is mine to do.
+	Unasked          = "UNASKED"
 	Failing          = "FAILING"
 	Conflict         = "CONFLICT"
 	ChangesRequested = "CHANGES_REQUESTED"
@@ -60,6 +63,7 @@ var labels = map[string]Label{
 	// are what they are: out with a reviewer, or held up on me.
 	WaitingReview:    {"waiting", "W", "blue"},
 	WaitingMe:        {"blocked", "W", "red"},
+	Unasked:          {"waiting", "W", "red"}, // waiting too, but on me to ask
 	Failing:          {"failing", "F", "red"},
 	Conflict:         {"conflict", "C", "red"},
 	ChangesRequested: {"changes", "R", "red"},
@@ -73,6 +77,11 @@ var labels = map[string]Label{
 	ReviewRequested: {"review", "?", "red"},
 	ReviewUpdated:   {"updated", "?", "red"},
 	Reviewed:        {"reviewed", "?", "blue"},
+}
+
+// URL is where a pull request is read and merged: Graphite's page for it.
+func URL(repo string, number int) string {
+	return fmt.Sprintf("https://app.graphite.com/github/pr/%s/%d", repo, number)
 }
 
 // LetterOf is the letter for a status word, as a tab shows it, or the word's
@@ -129,6 +138,7 @@ type PR struct {
 	ReviewDecision   string `json:"review_decision"`
 	IsInMergeQueue   bool   `json:"is_in_merge_queue"`
 	QueuePosition    *int   `json:"queue_position"`
+	AutoMerge        bool   `json:"auto_merge,omitempty"`
 	Unresolved       int    `json:"unresolved"`
 	// The people whose last review was comments alone, or an approval since
 	// dismissed, who have seen the commit it is on now and are not being
@@ -167,8 +177,26 @@ func (p PR) Label() Label {
 // any notification arriving to say so. GitHub working out whether it can
 // merge is one such machine: until it has, the status shown is the last one
 // known, and a conflict the base branch has just made is not showing.
+//
+// So is auto-merge once nothing stands in its way: GitHub queues or merges
+// the pull request itself, and no notification says it has.
 func (p PR) Busy() bool {
-	return p.Checks.Pending > 0 || p.IsInMergeQueue || p.MergeStateStatus == "UNKNOWN"
+	return p.Checks.Pending > 0 || p.IsInMergeQueue || p.MergeStateStatus == "UNKNOWN" ||
+		p.AboutToMerge()
+}
+
+// AboutToMerge is auto-merge with nothing left to wait for: approved, green
+// and mergeable. BEHIND is left out, since a branch that must be brought up to
+// date first can wait on that indefinitely.
+func (p PR) AboutToMerge() bool {
+	if !p.AutoMerge || p.IsDraft || p.IsInMergeQueue || p.Checks.Fail > 0 || p.Checks.Pending > 0 {
+		return false
+	}
+	switch p.MergeStateStatus {
+	case "CLEAN", "HAS_HOOKS", "UNSTABLE":
+		return true
+	}
+	return false
 }
 
 func base(n github.Node) PR {
@@ -212,6 +240,7 @@ func Authored(n github.Node) PR {
 	if n.MergeQueueEntry != nil {
 		p.QueuePosition = &n.MergeQueueEntry.Position
 	}
+	p.AutoMerge = n.AutoMergeRequest != nil
 	asked := map[string]bool{}
 	if n.ReviewRequests != nil {
 		for _, r := range n.ReviewRequests.Nodes {
@@ -550,17 +579,23 @@ func deriveStatus(p PR) string {
 		return Conflict
 	case p.ReviewDecision == "CHANGES_REQUESTED" && !p.Reasked:
 		return ChangesRequested
-	// Ahead of BUILDING deliberately. A build clears itself and this does
-	// not, so the thing worth showing while both are outstanding is the one
-	// wanting me.
-	case p.Checks.Awaiting > 0:
-		return WaitingMe
-	case p.Checks.Pending > 0:
-		return Building
+	// An open thread is mine to answer whoever left it, and whatever else is
+	// going on: a build running, a draft, an approval. It is ahead of WAITING_ME
+	// because answering it usually means a push, which asks for the baselines
+	// to be accepted all over again.
+	case p.Unresolved > 0:
+		return Commented
 	// Not on a draft, where nobody is asked for a review to begin with, and
 	// not once it is approved: whoever only commented was then outvoted.
 	case len(p.Commented) > 0 && !p.IsDraft && p.ReviewDecision != "APPROVED":
 		return Commented
+	// Ahead of BUILDING deliberately, as the comments are. A build clears
+	// itself and this does not, so the thing worth showing while
+	// both are outstanding is the one wanting me.
+	case p.Checks.Awaiting > 0:
+		return WaitingMe
+	case p.Checks.Pending > 0:
+		return Building
 	}
 
 	switch p.MergeStateStatus {
@@ -573,10 +608,8 @@ func deriveStatus(p PR) string {
 			return Ready // blocked by its own draftness, not by anyone
 		}
 		if p.ReviewDecision == "REVIEW_REQUIRED" || p.Reasked {
-			// Out with a reviewer, but an open thread is mine to answer
-			// first, whoever left it: a person asked again, or a bot.
-			if p.Unresolved > 0 {
-				return Commented
+			if len(p.Asked) == 0 && p.AskedTeams == 0 {
+				return Unasked
 			}
 			return WaitingReview
 		}

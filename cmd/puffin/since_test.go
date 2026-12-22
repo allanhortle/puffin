@@ -62,7 +62,7 @@ func TestWith(t *testing.T) {
 		pr   pr.PR
 		want string
 	}{
-		"out for review with nobody asked": {pr.PR{Status: pr.WaitingReview}, "nobody asked"},
+		"needs a review with nobody asked": {pr.PR{Status: pr.Unasked}, "nobody asked"},
 		"asked of people and a team":       {pr.PR{Status: pr.WaitingReview, Asked: []string{"sam", "alex"}, AskedTeams: 1}, "asked sam, alex, 1 team"},
 		"one approval, another asked":      {pr.PR{Status: pr.WaitingReview, Asked: []string{"sam"}, Approved: []string{"kim"}}, "asked sam · approved kim"},
 		"ready, with nothing to say":       {pr.PR{Status: pr.Ready}, ""},

@@ -30,11 +30,12 @@ func TestRank(t *testing.T) {
 		"a branch with no pull request":                {[]store.TaskChange{local}, store.TaskOpen, Idle},
 		"failing":                                      {[]store.TaskChange{open(pr.Failing)}, store.TaskOpen, Mine},
 		"the worst of a stack wins":                    {[]store.TaskChange{open(pr.Building), open(pr.Conflict), merged}, store.TaskOpen, Mine},
-		"threads wait while it builds":                 {[]store.TaskChange{building}, store.TaskOpen, Machine},
+		"threads are mine while it builds":             {[]store.TaskChange{building}, store.TaskOpen, Mine},
 		"unresolved threads are mine":                  {[]store.TaskChange{threads}, store.TaskOpen, Mine},
 		"ready":                                        {[]store.TaskChange{open(pr.Ready), open(pr.WaitingReview)}, store.TaskOpen, Ready},
 		"a green draft waits on nobody":                {[]store.TaskChange{draft}, store.TaskOpen, Idle},
 		"building":                                     {[]store.TaskChange{open(pr.Building), open(pr.WaitingReview)}, store.TaskOpen, Machine},
+		"nobody asked for the review it needs":         {[]store.TaskChange{open(pr.Unasked)}, store.TaskOpen, Mine},
 		"out for review":                               {[]store.TaskChange{open(pr.WaitingReview), merged}, store.TaskOpen, Reviewer},
 		"all merged but not yet marked done":           {[]store.TaskChange{merged}, store.TaskOpen, Idle},
 		"a leftover branch does not outrank the stack": {[]store.TaskChange{local, open(pr.Building), open(pr.Building)}, store.TaskOpen, Machine},
@@ -232,6 +233,10 @@ func TestAGroupKeepsItsWordsTogether(t *testing.T) {
 	if ready, failing := with(pr.Ready), with(pr.Failing); !Before(ready, failing) || Before(failing, ready) {
 		t.Error("ready is not ahead of failing")
 	}
+	// Red waiting is under what is broken, not over it.
+	if unasked, failing := with(pr.Unasked), with(pr.Failing); !Before(failing, unasked) || Before(unasked, failing) {
+		t.Error("failing is not ahead of a review nobody is asked for")
+	}
 	// In the merge queue is under everything but what has merged.
 	queued, here, done := with(pr.Queued), store.Task{State: store.TaskOpen, InPlace: true}, store.Task{State: store.TaskDone}
 	if !Before(here, queued) || !Before(queued, done) || !Before(with(pr.Building), queued) {
@@ -258,5 +263,18 @@ func TestThreadsOnAReviewAreNotMine(t *testing.T) {
 	mine := store.TaskChange{Number: 2, State: "OPEN", Status: pr.WaitingReview, Unresolved: 2}
 	if got := RankChange(mine); got != Mine {
 		t.Errorf("my own with open threads ranks %d, want %d", got, Mine)
+	}
+}
+
+func TestNextPassesOverWhatWasDealtWith(t *testing.T) {
+	approved := store.Task{Slug: "approved", Changes: []store.TaskChange{{Repo: "o/r", Number: 1}}}
+	other := store.Task{Slug: "other", Changes: []store.TaskChange{{Repo: "o/r", Number: 2}}}
+	asked := pr.PR{Repo: "o/r", Number: 1}
+	list := []Entry{{Review: &asked}, {Task: &approved}, {Task: &other}}
+	if next, ok := Next(list, "o/r", 1); !ok || next.Task == nil || next.Task.Slug != "other" {
+		t.Errorf("next is %+v, want other", next)
+	}
+	if _, ok := Next(list[:2], "o/r", 1); ok {
+		t.Error("with nothing else on the list, there is no next")
 	}
 }

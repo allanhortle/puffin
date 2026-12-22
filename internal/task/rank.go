@@ -38,7 +38,7 @@ func Before(a, b store.Task) bool {
 	if a, b := a.Agent == AgentWorking, b.Agent == AgentWorking; a != b {
 		return b
 	}
-	return wordOrder(wa) < wordOrder(wb)
+	return wordOrder(Rank(a), wa) < wordOrder(Rank(b), wb)
 }
 
 // place is where a task sits in the list, from its rank and its word. It is
@@ -58,9 +58,10 @@ func place(rank int, word string) int {
 
 // wordOrder puts the words of a group in order: by the alphabet, but for
 // what is still waiting on its first review, which is ahead of what has had
-// one.
-func wordOrder(word string) string {
-	if word == "waiting" {
+// one. A red waiting, which nobody has been asked to review, is among mine and
+// has no such claim over what is broken there.
+func wordOrder(rank int, word string) string {
+	if rank == Reviewer && word == "waiting" {
 		return ""
 	}
 	return word
@@ -71,18 +72,15 @@ func RankChange(c store.TaskChange) int {
 	switch {
 	case c.State == "MERGED" || c.State == "CLOSED":
 		return Finished
-	// While checks run it is the machine's move, open threads or not: the
-	// push that started them is usually the answer to those threads. They
-	// count once the build has settled.
-	case c.Status == pr.Building || c.Status == pr.Queued:
+	case c.Status == pr.Queued:
 		return Machine
-	// Only on my own. On one I am reviewing the open threads are the
+	// Ahead of a build: they can be answered while it runs. Only on my own. On one I am reviewing the open threads are the
 	// author's to answer, and whose move it is is in its status.
 	case c.Unresolved > 0 && c.Author == "":
 		return Mine
 	}
 	switch c.Status {
-	case pr.Failing, pr.Conflict, pr.ChangesRequested, pr.Commented, pr.WaitingMe, pr.ReviewRequested, pr.ReviewUpdated:
+	case pr.Failing, pr.Conflict, pr.ChangesRequested, pr.Commented, pr.WaitingMe, pr.Unasked, pr.ReviewRequested, pr.ReviewUpdated:
 		return Mine
 	case pr.Reviewed:
 		return Reviewer // back with its author, as my own is when out for review
@@ -92,7 +90,7 @@ func RankChange(c store.TaskChange) int {
 			return Idle
 		}
 		return Ready
-	case pr.Building, pr.Queued:
+	case pr.Building:
 		return Machine
 	case pr.WaitingReview:
 		return Reviewer
