@@ -97,6 +97,12 @@ Haiku by default) and its instructions are `name_prompt` (workmux's
 `auto_name` system prompt by default). With no model, the name is the prompt's
 first words.
 
+The same model then gives every task a label of ten characters at most, such
+as `win-notice`, from its prompt or for a review its pull request's title. The
+list and the Stream Deck show it in place of the name, and any command takes
+either. It turns up a few seconds after the task does; until then, or with no
+model, the name is shown. A name you chose yourself is left as it is.
+
 Other ways to start:
 
 | Command                 | What you get                                                                             |
@@ -117,7 +123,7 @@ Other ways to start:
 | `puffin sweep`             | Closes every task whose pull requests have all merged or closed.                                                                                                         |
 | `puffin close [NAME]`      | Removes a task's worktrees, session and directory. A worktree with uncommitted work stops it unless you pass `--force`.                                                  |
 | `puffin reopen [NAME]`     | Keeps a task open after its pull requests have merged, because there is more to do. A swept task comes back with its worktrees.                                          |
-| `puffin rename [NAME] NEW` | Renames a task and its session. The directory and branches keep their names.                                                                                             |
+| `puffin rename [NAME] NEW` | Renames a task and its session. The directory and branches keep their names. `--label` changes only the short name it is listed under.                                   |
 
 ## Reviewing other people's code
 

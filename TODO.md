@@ -46,7 +46,7 @@ Written 2026-11-23, at the end of the session that built puffin.
   continue; quitting that agent with an error also starts a fresh one.
 - **A task named by the model takes a few seconds longer to make**, about 2.5s
   for Haiku. Reviews, `adopt` and `here` are still named by title, branch or
-  directory.
+  directory, though all but `here` are given a label.
 - **`-r` of the same repo twice in one `new` fails**: both want the same
   branch.
 - **A task across several repos never runs a repo's `setup` commands or pane

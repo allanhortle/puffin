@@ -149,11 +149,9 @@ func list(flags flagMap, rest []string) error {
 		return printJSON(all)
 	}
 	if len(rest) > 0 {
-		for _, t := range all {
-			if t.Slug == rest[0] {
-				printTask(t, true)
-				return nil
-			}
+		if t, ok := store.Find(all, rest[0]); ok {
+			printTask(t, true)
+			return nil
 		}
 		return fmt.Errorf("%q: %w", rest[0], store.ErrNoTask)
 	}

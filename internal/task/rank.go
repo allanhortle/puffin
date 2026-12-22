@@ -199,22 +199,20 @@ func (m *Manager) Snooze(ctx context.Context, slug string, wake bool) (store.Tas
 	if err != nil {
 		return store.Task{}, err
 	}
-	for _, t := range tasks {
-		if t.Slug != slug {
-			continue
-		}
-		// A routine is not put to sleep. Going to it reads its news, and it
-		// comes back by itself when a check finds more.
-		if t.Routine != nil {
-			return t, ErrRoutineSnooze
-		}
-		t.Snooze = ""
-		if !wake {
-			t.Snooze = Looks(t)
-		}
-		return t, m.store.SetSnooze(ctx, t.ID, t.Snooze)
+	t, ok := store.Find(tasks, slug)
+	if !ok {
+		return store.Task{}, store.ErrNoTask
 	}
-	return store.Task{}, store.ErrNoTask
+	// A routine is not put to sleep. Going to it reads its news, and it
+	// comes back by itself when a check finds more.
+	if t.Routine != nil {
+		return t, ErrRoutineSnooze
+	}
+	t.Snooze = ""
+	if !wake {
+		t.Snooze = Looks(t)
+	}
+	return t, m.store.SetSnooze(ctx, t.ID, t.Snooze)
 }
 
 // Rank is how pressing a task is.

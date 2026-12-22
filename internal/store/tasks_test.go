@@ -233,3 +233,40 @@ func TestTold(t *testing.T) {
 		t.Errorf("after going to it: told %q, tells %d", got.Changes[0].Told, got.Tells)
 	}
 }
+
+// A label nobody chose gives way to a name or a label that somebody did, and
+// a task answers to either name.
+func TestLabels(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "puffin.db"))
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := Task{Slug: "review-1-a-company", Dir: "/a", Flow: "review"}
+	b := Task{Slug: "team-mcp-server", Dir: "/b", Flow: "work"}
+	must(s.CreateTask(ctx, &a, time.Now()))
+	must(s.CreateTask(ctx, &b, time.Now()))
+	is := func(name string, id int64, label string) {
+		t.Helper()
+		got, err := s.Task(ctx, name)
+		must(err)
+		if got.ID != id || got.Label != label {
+			t.Errorf("%s is task %d labelled %q, want %d and %q", name, got.ID, got.Label, id, label)
+		}
+	}
+	must(s.LabelNew(ctx, a.ID, a.Slug, "team-mcp"))
+	is("team-mcp", a.ID, "team-mcp")
+	must(s.LabelNew(ctx, a.ID, a.Slug, "company"))
+	is(a.Slug, a.ID, "team-mcp") // it has one
+	must(s.LabelTask(ctx, a.ID, "mine"))
+	is("mine", a.ID, "mine")
+	must(s.RenameTask(ctx, a.ID, "chosen"))
+	is("chosen", a.ID, "")
+	must(s.LabelNew(ctx, a.ID, "review-1-a-company", "late"))
+	is("chosen", a.ID, "") // renamed while it was being thought of
+	must(s.LabelTask(ctx, b.ID, "chosen"))
+	is("chosen", a.ID, "") // a slug comes before a label
+}

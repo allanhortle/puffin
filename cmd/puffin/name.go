@@ -2,23 +2,14 @@ package main
 
 import (
 	"context"
-	"os"
-	"os/exec"
 	"regexp"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/allanhortle/puffin/internal/api"
 	"github.com/allanhortle/puffin/internal/config"
+	"github.com/allanhortle/puffin/internal/name"
 	"github.com/allanhortle/puffin/internal/paths"
 	"github.com/allanhortle/puffin/internal/task"
-)
-
-const (
-	nameTimeout = 30 * time.Second
-	// More than this of a prompt says nothing more about what to call it.
-	namePromptLimit = 4000
 )
 
 var issueID = regexp.MustCompile(`\b[A-Za-z]{2,10}-\d+\b`)
@@ -67,42 +58,27 @@ func suggestName(ctx context.Context, prompt string) string {
 	if err != nil || cfg.NameCommand == "" {
 		return ""
 	}
-	if len(prompt) > namePromptLimit {
-		prompt = prompt[:namePromptLimit]
-	}
-	ctx, cancel := context.WithTimeout(ctx, nameTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", cfg.NameCommand)
-	// Somewhere with nothing of the project in it to read.
-	cmd.Dir = os.TempDir()
-	cmd.Env = append(os.Environ(), "PUFFIN_NAME_PROMPT="+cfg.NamePrompt)
-	cmd.Stdin = strings.NewReader("Task: " + strconv.Quote(prompt) + "\n")
-	out, err := cmd.Output()
+	out, err := name.Ask(ctx, cfg.NameCommand, cfg.NamePrompt, prompt, "")
 	if err != nil {
 		return ""
 	}
-	return cleanName(string(out), prompt)
+	return cleanName(out, prompt)
 }
 
 // cleanName makes a branch name of the command's answer: its last line, with
 // the issue id the prompt names in front, if the answer left it off. A line
 // of prose is no name.
 func cleanName(answer, prompt string) string {
-	var line string
-	for _, l := range strings.Split(answer, "\n") {
-		if l = strings.Trim(strings.TrimSpace(l), "`'\"."); l != "" {
-			line = l
-		}
-	}
+	line := name.LastLine(answer)
 	if len(strings.Fields(line)) > 1 {
 		return ""
 	}
-	name := task.SlugifyName(line)
-	if name == "" {
+	branch := task.SlugifyName(line)
+	if branch == "" {
 		return ""
 	}
-	if id := strings.ToLower(issueID.FindString(prompt)); id != "" && !strings.Contains(name, id) {
-		name = task.SlugifyName(id + "-" + name)
+	if id := strings.ToLower(issueID.FindString(prompt)); id != "" && !strings.Contains(branch, id) {
+		branch = task.SlugifyName(id + "-" + branch)
 	}
-	return name
+	return branch
 }

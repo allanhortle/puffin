@@ -69,6 +69,9 @@ type Manager struct {
 	// When each clone's default branch was last fetched, under mu.
 	fetched map[string]time.Time
 
+	// One label is thought of at a time.
+	labelMu sync.Mutex
+
 	// The routines being checked now, by task, and room for only so many.
 	checkMu    sync.Mutex
 	checking   map[int64]bool
@@ -336,6 +339,9 @@ func (m *Manager) New(ctx context.Context, req api.NewTask) (store.Task, error) 
 	if err := m.store.CreateTask(ctx, &t, time.Now()); err != nil {
 		return store.Task{}, err
 	}
+	if req.Name == "" {
+		m.labelSoon(ctx, t)
+	}
 
 	switch len(places) {
 	case 0:
@@ -461,6 +467,7 @@ func (m *Manager) Review(ctx context.Context, repo string, number int, split boo
 	if err := m.store.CreateTask(ctx, &t, time.Now()); err != nil {
 		return store.Task{}, err
 	}
+	m.labelSoon(ctx, t)
 	if err := m.attach(ctx, t, r, found.Head, m.cfg.ReviewPrompt); err != nil {
 		return t, err
 	}
@@ -578,6 +585,7 @@ func (m *Manager) resume(ctx context.Context, p pr.PR) (store.Task, error) {
 	if err := m.store.CreateTask(ctx, &t, time.Now()); err != nil {
 		return store.Task{}, err
 	}
+	m.labelSoon(ctx, t)
 	if err := m.attach(ctx, t, r, p.Head, ""); err != nil {
 		// Nothing was made but the row and an empty directory. Take them
 		// back, so the failure leaves no half task in the list.
@@ -1127,6 +1135,9 @@ func (m *Manager) Adopt(ctx context.Context, req api.Adopt) (store.Task, error) 
 	}
 	if err := m.store.CreateTask(ctx, &t, time.Now()); err != nil {
 		return store.Task{}, err
+	}
+	if req.Name == "" {
+		m.labelSoon(ctx, t)
 	}
 	w := store.Worktree{TaskID: t.ID, Repo: r, Path: path, Ref: info.Branch}
 	if err := m.store.AddWorktree(ctx, &w, r.DefaultBranch, time.Now()); err != nil {

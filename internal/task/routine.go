@@ -113,6 +113,9 @@ func (m *Manager) NewRoutine(ctx context.Context, req api.NewRoutine) (store.Tas
 	if err := m.store.CreateRoutine(ctx, t.ID, *t.Routine); err != nil {
 		return t, err
 	}
+	if req.Name == "" {
+		m.labelSoon(ctx, t)
+	}
 	if err := m.openSession(ctx, t, strings.ReplaceAll(m.cfg.RoutinePrompt, taskToken, slug)+prompt, false); err != nil {
 		return t, err
 	}
@@ -191,6 +194,9 @@ func (m *Manager) Check(ctx context.Context, slug string) ([]string, error) {
 	tasks, err := m.store.Tasks(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if t, ok := store.Find(tasks, slug); ok {
+		slug = t.Slug // it may have been called by its label
 	}
 	now := time.Now()
 	started := []string{}

@@ -24,7 +24,7 @@ const (
 	ClosePath     = "/v1/tasks/close"     // POST ?task=&force=1
 	SweepPath     = "/v1/tasks/sweep"     // POST
 	ReviewPath    = "/v1/tasks/review"    // POST ?repo=&number=[&split=1]
-	RenamePath    = "/v1/tasks/rename"    // POST ?task=&to=
+	RenamePath    = "/v1/tasks/rename"    // POST ?task=&to=, and &label=1 for its label
 	AdoptPath     = "/v1/tasks/adopt"     // POST
 	HerePath      = "/v1/tasks/here"      // POST
 	SyncPath      = "/v1/sync"            // POST; an agent changed state, show it now

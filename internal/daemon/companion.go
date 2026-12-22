@@ -280,7 +280,7 @@ func (c *companion) keyOf(t store.Task) Key {
 	if !ok {
 		colour = keyColours["colour242"]
 	}
-	k := Key{Kind: "task", Author: s.Author, Name: keyName(t.Slug), Slug: t.Slug, Letter: pr.LetterOf(s.Word), Word: s.Word, Status: status, Numbers: s.Numbers(),
+	k := Key{Kind: "task", Author: s.Author, Name: taskName(t), Slug: t.Slug, Letter: pr.LetterOf(s.Word), Word: s.Word, Status: status, Numbers: s.Numbers(),
 		Agent: t.Agent, Mark: agentMarks[t.Agent], Colour: colour, Threads: s.Unresolved}
 	// An agent at work, or stopped to ask me something, is what the key
 	// shows: the pull request's state only matters once it has stopped.
@@ -316,6 +316,14 @@ const focusColour = "#ffffff"
 var keyColours = map[string]string{
 	"red": "#ff4444", "green": "#3ee05a", "yellow": "#ffd21f", "blue": "#3d9cff",
 	"magenta": "#d96bff", "cyan": "#22e0e0", "white": "#e8e8e8", "colour242": "#7a7a7a",
+}
+
+// taskName is a task's label as words, or without one what fits of its slug.
+func taskName(t store.Task) string {
+	if t.Label != "" {
+		return strings.ReplaceAll(t.Label, "-", " ")
+	}
+	return keyName(t.Slug)
 }
 
 // keyName is as much of a task's name as fits a key: its words, without a

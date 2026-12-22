@@ -57,8 +57,11 @@ type TaskChange struct {
 }
 
 type Task struct {
-	ID    int64  `json:"id"`
-	Slug  string `json:"slug"`
+	ID   int64  `json:"id"`
+	Slug string `json:"slug"`
+	// What it goes by where there is little room: ten characters at most, or
+	// empty for the slug.
+	Label string `json:"label,omitempty"`
 	Dir   string `json:"dir"`
 	Title string `json:"title,omitempty"`
 	Flow  string `json:"flow"`
@@ -156,11 +159,41 @@ func (s *Store) CreateTask(ctx context.Context, t *Task, now time.Time) error {
 	return tx.Commit()
 }
 
-// RenameTask changes a task's slug. Its directory keeps the path it was made
+// RenameTask changes a task's slug, and drops its label: the new name was
+// chosen, and is the one to show. Its directory keeps the path it was made
 // with.
 func (s *Store) RenameTask(ctx context.Context, id int64, slug string) error {
-	_, err := s.DB.ExecContext(ctx, `UPDATE task SET slug = ? WHERE id = ?`, slug, id)
+	_, err := s.DB.ExecContext(ctx, `UPDATE task SET slug = ?, label = '' WHERE id = ?`, slug, id)
 	return err
+}
+
+// LabelTask sets what a task goes by where there is little room.
+func (s *Store) LabelTask(ctx context.Context, id int64, label string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE task SET label = ? WHERE id = ?`, label, id)
+	return err
+}
+
+// LabelNew is LabelTask for a label nobody chose: it gives way to one that
+// was, and to a new name, made while it was being thought of.
+func (s *Store) LabelNew(ctx context.Context, id int64, slug, label string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE task SET label = ? WHERE id = ? AND slug = ? AND label = ''`, label, id, slug)
+	return err
+}
+
+// Find is the task of that name: its slug, or failing that the label it is
+// listed under.
+func Find(tasks []Task, name string) (Task, bool) {
+	for _, t := range tasks {
+		if t.Slug == name {
+			return t, true
+		}
+	}
+	for _, t := range tasks {
+		if name != "" && t.Label == name {
+			return t, true
+		}
+	}
+	return Task{}, false
 }
 
 // Tasks is every task that still has its directory, oldest first.
@@ -269,7 +302,7 @@ func (s *Store) SweptTask(ctx context.Context, slug string) (Task, error) {
 func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, error) {
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT id, slug, dir, title, flow, state, coalesce(linear_id, ''), prompt, created_at, in_place,
-		       coalesce(snoozed, ''), tells
+		       coalesce(snoozed, ''), tells, label
 		FROM task WHERE `+where+` ORDER BY id`, args...)
 	if err != nil {
 		return nil, err
@@ -278,7 +311,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	for rows.Next() {
 		t := Task{Reads: []Repo{}, Worktrees: []Worktree{}, Changes: []TaskChange{}}
 		if err := rows.Scan(&t.ID, &t.Slug, &t.Dir, &t.Title, &t.Flow, &t.State,
-			&t.LinearID, &t.Prompt, &t.CreatedAt, &t.InPlace, &t.Snooze, &t.Tells); err != nil {
+			&t.LinearID, &t.Prompt, &t.CreatedAt, &t.InPlace, &t.Snooze, &t.Tells, &t.Label); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -368,10 +401,8 @@ func (s *Store) Task(ctx context.Context, slug string) (Task, error) {
 	if err != nil {
 		return Task{}, err
 	}
-	for _, t := range tasks {
-		if t.Slug == slug {
-			return t, nil
-		}
+	if t, ok := Find(tasks, slug); ok {
+		return t, nil
 	}
 	return Task{}, ErrNoTask
 }

@@ -180,6 +180,13 @@ func (c *Client) Rename(ctx context.Context, task, to string) (store.Task, error
 	return t, c.send(ctx, api.RenamePath+"?"+q.Encode(), nil, &t)
 }
 
+// Label sets a task's label, or with nothing takes it away.
+func (c *Client) Label(ctx context.Context, task, to string) (store.Task, error) {
+	var t store.Task
+	q := url.Values{"task": {task}, "to": {to}, "label": {"1"}}
+	return t, c.send(ctx, api.RenamePath+"?"+q.Encode(), nil, &t)
+}
+
 func (c *Client) Reopen(ctx context.Context, task string) (store.Task, error) {
 	var t store.Task
 	return t, c.send(ctx, api.ReopenPath+"?"+url.Values{"task": {task}}.Encode(), nil, &t)

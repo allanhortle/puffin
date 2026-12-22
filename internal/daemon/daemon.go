@@ -501,7 +501,11 @@ func (d *daemon) rename(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detached(w, r)
 	defer cancel()
 	q := r.URL.Query()
-	t, err := d.tasks.Rename(ctx, q.Get("task"), q.Get("to"))
+	do := d.tasks.Rename
+	if q.Get("label") != "" {
+		do = d.tasks.Label
+	}
+	t, err := do(ctx, q.Get("task"), q.Get("to"))
 	finish(ctx, t, err)
 }
 

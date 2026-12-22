@@ -829,6 +829,9 @@ func changeLabel(c store.TaskChange) pr.Label {
 
 func printTask(t store.Task, detail bool) {
 	line := paint(taskColours[t.State], fmt.Sprintf("%-5s", t.State)) + " " + paint("bold", t.Slug)
+	if t.Label != "" {
+		line += " (" + t.Label + ")"
+	}
 	if t.Title != "" && t.Title != t.Slug {
 		line += " " + paint("colour242", t.Title)
 	}
@@ -959,7 +962,7 @@ func pickLine(t store.Task) pickRow {
 	// place: the word, then its numbers, both in the word's colour.
 	letters := paint(sum.Colour, fmt.Sprintf("%-*s %-*s", wordWidth, sum.Word, numbersWidth, sum.Numbers()))
 	shown := lettersWidth
-	name := t.Slug
+	name := task.Name(t)
 	if t.State != store.TaskOpen {
 		name += " (" + t.State + ")"
 	}
@@ -1211,7 +1214,10 @@ func switchTo(slug string) error {
 		return errors.New("switch needs a task")
 	}
 	err := slow("opening "+slug, func(ctx context.Context, c *client.Client) error {
-		_, err := c.Ensure(ctx, slug)
+		t, err := c.Ensure(ctx, slug)
+		if err == nil {
+			slug = t.Slug // it may have been called by its label
+		}
 		return err
 	})
 	if err != nil {
@@ -1346,7 +1352,7 @@ func adopt(flags flagMap, rest []string) error {
 	return goTo(t.Slug)
 }
 
-func rename(args []string) error {
+func rename(flags flagMap, args []string) error {
 	var from, to string
 	var err error
 	switch len(args) {
@@ -1362,11 +1368,15 @@ func rename(args []string) error {
 	}
 	ctx, cancel := timeout(clientTimeout)
 	defer cancel()
-	t, err := daemonClient().Rename(ctx, from, to)
+	do := daemonClient().Rename
+	if flags.on("--label") {
+		do = daemonClient().Label
+	}
+	t, err := do(ctx, from, to)
 	if err != nil {
 		return err
 	}
-	fmt.Println(t.Slug)
+	fmt.Println(task.Name(t))
 	return nil
 }
 
@@ -1401,8 +1411,8 @@ func snooze(flags flagMap, rest []string) error {
 		if err != nil {
 			return err
 		}
-		for _, t := range all {
-			wake = wake || (t.Slug == slug && task.Snoozed(t))
+		if t, ok := store.Find(all, slug); ok {
+			wake = wake || task.Snoozed(t)
 		}
 	}
 	_, err = c.Snooze(ctx, slug, wake)

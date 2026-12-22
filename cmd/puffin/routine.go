@@ -120,13 +120,11 @@ func reading(flags flagMap, rest []string) error {
 		if err != nil {
 			return store.Task{}, err
 		}
-		for _, t := range all {
-			if t.Slug == slug {
-				if t.Routine == nil {
-					return t, fmt.Errorf("%s is not a routine", slug)
-				}
-				return t, nil
+		if t, ok := store.Find(all, slug); ok {
+			if t.Routine == nil {
+				return t, fmt.Errorf("%s is not a routine", slug)
 			}
+			return t, nil
 		}
 		return store.Task{}, fmt.Errorf("%q: %w", slug, store.ErrNoTask)
 	}

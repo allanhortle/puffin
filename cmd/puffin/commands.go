@@ -269,8 +269,14 @@ routine reads its news.`,
 		{
 			use: "rename [NAME] NEW", group: groupTasks,
 			short: "Give a task and its session another name",
-			long:  `Give a task and its session another name. The directory and branches keep theirs.`,
-			run:   func(_ flagMap, rest []string) error { return rename(rest) },
+			long: `Give a task and its session another name. The directory and branches keep theirs.
+
+With --label, only the short name it is listed under changes: ten characters
+at most, or "" for none.`,
+			flags: func(f *pflag.FlagSet) {
+				f.Bool("label", false, "change only the short name it is listed under")
+			},
+			run: rename,
 		},
 		{
 			use: "close [NAME]", group: groupTasks,
