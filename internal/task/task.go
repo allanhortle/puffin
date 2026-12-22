@@ -268,7 +268,8 @@ func (m *Manager) place(ctx context.Context, ref api.RepoRef) (placed, error) {
 //     with an agent in it on the prompt. Several of them share the task,
 //     side by side in its directory, with one agent above them all.
 //   - Any other repository is worked on in place: the task is a session in
-//     the clone itself. There is one per clone, so asking again goes to it.
+//     the clone itself. There is one per clone, so asking again goes to it,
+//     and opens a window there for an agent on the prompt, if there is one.
 //   - Bare, or with no repository at all, the task is an agent at its own
 //     root, able to read the repositories and nothing more.
 func (m *Manager) New(ctx context.Context, req api.NewTask) (store.Task, error) {
@@ -762,7 +763,38 @@ func (m *Manager) openSession(ctx context.Context, t store.Task, prompt string, 
 	if err := m.bind(ctx, t); err != nil {
 		return err
 	}
-	file, err := m.savePrompt(t, rootWindow, prompt)
+	return m.startIn(ctx, t, pane, rootWindow, prompt, resume)
+}
+
+// another gives a task that lives in place one more agent, on a prompt of its
+// own, in a window of its own. The clone has the one session however often it
+// is asked for, but what was asked is never dropped, nor put to an agent that
+// is busy with something else.
+func (m *Manager) another(ctx context.Context, t store.Task, prompt string) error {
+	step(ctx, "opening a window in %s", t.Slug)
+	if !m.tmux.HasSession(ctx, t.Slug) {
+		return m.openSession(ctx, t, prompt, false)
+	}
+	name := Slugify(prompt)
+	if name == "" {
+		name = filepath.Base(t.Dir)
+	}
+	window, pane, err := m.tmux.NewWindow(ctx, t.Slug, name, t.Dir)
+	if err != nil {
+		return err
+	}
+	// In front, since I may be in the session already and would see nothing.
+	if err := m.tmux.SelectWindow(ctx, window); err != nil {
+		return err
+	}
+	// Its own file: the last agent's may not have been read yet.
+	return m.startIn(ctx, t, pane, rootWindow+"-"+strconv.FormatInt(time.Now().UnixMilli(), 10), prompt, false)
+}
+
+// startIn starts the agent of a task that has no worktree in a pane, with
+// the prompt kept under name.
+func (m *Manager) startIn(ctx context.Context, t store.Task, pane, name, prompt string, resume bool) error {
+	file, err := m.savePrompt(t, name, prompt)
 	if err != nil {
 		return err
 	}
@@ -1013,6 +1045,9 @@ func (m *Manager) here(ctx context.Context, dir, name, prompt string) (store.Tas
 	}
 	for _, t := range tasks {
 		if t.InPlace && t.Dir == dir {
+			if prompt != "" {
+				return t, m.another(ctx, t, prompt)
+			}
 			return t, m.ensure(ctx, t)
 		}
 	}
@@ -1205,6 +1240,10 @@ func (m *Manager) close(ctx context.Context, t store.Task, force bool) error {
 	}
 	if !owned {
 		os.Remove(m.promptFile(t, rootWindow))
+		more, _ := filepath.Glob(m.promptFile(t, rootWindow+"-*"))
+		for _, file := range more {
+			os.Remove(file)
+		}
 	}
 	if owned {
 		step(ctx, "removing %s", t.Dir)

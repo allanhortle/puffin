@@ -45,10 +45,20 @@ type companion struct {
 
 	mu    sync.Mutex
 	shown map[string]task.Entry  // key -> what it shows, so a press goes where it says
+	page  int                    // which page of the list the keys show, from 0
+	pages int                    // how many there are
+	pager string                 // the key that turns the page, or empty while one page holds the list
 	held  map[string]*time.Timer // modifier keys held down, each let go when it runs out
 	kick  chan struct{}          // a press asking for the board now
-	sent  []byte                 // the board as Companion was last sent it
-	at    time.Time              // when it was last sent
+	// The reviews being got ready for a press, by repo#number: a worktree
+	// and an agent take a few seconds, and the key shows an hourglass
+	// meanwhile, as the picker shows a spinner.
+	loading   map[string]bool
+	dictation *dictation // the new key's
+	talk      *talk      // the microphone's
+	closing   closeAsk   // the close key's first press, waiting on its second
+	sent      []byte     // the board as Companion was last sent it
+	at        time.Time  // when it was last sent
 
 	masterCopied string // the master as it was when last copied
 	masterErr    string // the last thing that stopped a copy, said once
@@ -56,7 +66,7 @@ type companion struct {
 
 // Key is one key of the board, as a button's expressions read it.
 type Key struct {
-	Kind    string `json:"kind"`    // task, review (asked of me, no task yet), fixed, or empty
+	Kind    string `json:"kind"`    // task, review (asked of me, no task yet), page (turns the page), fixed, or empty
 	Active  bool   `json:"active"`  // a fixed key: whether pressing it would do anything where I am
 	Focused bool   `json:"focused"` // a task's key: it is the session I am in
 
@@ -64,7 +74,7 @@ type Key struct {
 	Name      string `json:"name"`       // the task's name, its ticket left off
 	Slug      string `json:"slug"`       // the task's name in full
 	Letter    string `json:"letter"`     // its status as a tab shows it
-	Icon      string `json:"icon"`       // its status as a picture in its colour, green on the session I am in, its agent's while it works or asks, for an image layer: a PNG data URL
+	Icon      string `json:"icon"`       // its status as a picture in its colour, white on the session I am in, its agent's while it works or asks, for an image layer: a PNG data URL
 	IconWhite string `json:"icon_white"` // the same in white, for one on its colour
 	IconOn    string `json:"icon_on"`    // a fixed key's icon while it is held, where it has one
 	Word      string `json:"word"`       // its status in words
@@ -79,14 +89,16 @@ type Key struct {
 }
 
 func newCompanion(d *daemon, tm tmux.Client) *companion {
-	return &companion{cfg: d.opts.Config.Companion, d: d, tasks: d.tasks, tmux: tm, icons: newIconSet(d.opts.Config.Companion.Icons),
-		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}, held: map[string]*time.Timer{}, kick: make(chan struct{}, 1)}
+	c := &companion{ctx: d.ctx, cfg: d.opts.Config.Companion, d: d, tasks: d.tasks, tmux: tm, icons: newIconSet(d.opts.Config.Companion.Icons),
+		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}, held: map[string]*time.Timer{}, kick: make(chan struct{}, 1), loading: map[string]bool{}}
+	c.dictation = c.newDictation()
+	c.talk = &talk{hold: c.holdOrSay, tap: c.tapOrSay}
+	return c
 }
 
 // run keeps the board up to date until ctx ends, and listens for presses
 // alongside.
 func (c *companion) run(ctx context.Context) {
-	c.ctx = ctx
 	defer c.letGo()
 	if c.cfg.Listen != "" {
 		go c.listen(ctx)
@@ -136,32 +148,46 @@ func (c *companion) update(ctx context.Context) {
 	_, here, _ := c.tmux.Focused(ctx)
 	board := map[string]Key{}
 	shown := map[string]task.Entry{}
-	for i, key := range c.cfg.Keys {
+	// A list longer than the keys is shown a page at a time, and the last
+	// key turns the page.
+	keys, pager := c.cfg.Keys, ""
+	page, pages := c.turned(len(list))
+	if pages > 1 {
+		pager = keys[len(keys)-1]
+		keys = keys[:len(keys)-1]
+		list = list[page*len(keys):]
+		board[pager] = c.pageKey(page, pages)
+	}
+	for i, key := range keys {
 		k := Key{Colour: "#000000"}
 		if i < len(list) {
 			shown[key] = list[i]
 			if list[i].Task != nil {
 				k = c.keyOf(*list[i].Task)
-				// The session I am in has its icon in green, ready's colour,
-				// so the key says where I am without the master having to
-				// ask. Its icon tells it from a ready key.
+				// The session I am in has its icon in white, which no status
+				// is, so the key says where I am without the master having to
+				// ask.
 				if list[i].Task.Slug == here {
 					k.Focused, k.Icon = true, c.icons.of(k.iconName, focusColour)
 				}
 			} else {
 				k = c.reviewKey(*list[i].Review)
+				if c.isLoading(*list[i].Review) {
+					frame := loadingFrame()
+					k.Word, k.Icon, k.IconWhite = "loading", c.icons.of(frame, k.Colour), c.icons.of(frame, "")
+				}
 			}
 		}
 		board[key] = k
 	}
-	for name, k := range c.fixedBoard(ctx, open) {
+	for name, k := range c.fixedBoard(ctx, all, open) {
 		board[name] = k
 	}
 	body, _ := json.Marshal(board)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.shown = shown
+	c.shown, c.pager = shown, pager
 	if bytes.Equal(body, c.sent) && time.Since(c.at) < companionResend {
 		return
 	}
@@ -172,6 +198,50 @@ func (c *companion) update(ctx context.Context) {
 		return
 	}
 	c.sent, c.at = body, time.Now()
+}
+
+// pageCount is how many pages a list of n takes on so many keys: one if it
+// fits, and otherwise as many as it needs with a key of each given to turning
+// the page.
+func pageCount(n, keys int) int {
+	if n <= keys || keys < 2 {
+		return 1
+	}
+	return (n + keys - 2) / (keys - 1)
+}
+
+// turned is the page the keys are on for a list of n, and how many there
+// are. A list that has shrunk past the page takes it back to the last.
+func (c *companion) turned(n int) (page, pages int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.pages = pageCount(n, len(c.cfg.Keys))
+	c.page = min(c.page, c.pages-1)
+	return c.page, c.pages
+}
+
+// turn goes to the next page, or from the last to the first, if key is the
+// one that turns it, and says whether it was.
+func (c *companion) turn(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pager == "" || key != c.pager {
+		return false
+	}
+	c.page = (c.page + 1) % max(1, c.pages)
+	return true
+}
+
+// pageKey is the key that turns the page: a controller's start button, or
+// on the last page its back button, with the page it is on. Its word says
+// where a press goes, next or first.
+func (c *companion) pageKey(page, pages int) Key {
+	icon, word := "key-page", "next"
+	if page == pages-1 {
+		icon, word = "key-page-back", "first"
+	}
+	return Key{Kind: "page", Name: fmt.Sprintf("%d/%d", page+1, pages), Word: word, Active: true, Colour: "#ffffff",
+		Icon: c.icons.of(icon, "#ffffff"), IconWhite: c.icons.of(icon, "")}
 }
 
 func (c *companion) send(ctx context.Context, body []byte) error {
@@ -239,7 +309,7 @@ var agentIcons = map[string]string{task.AgentWorking: "agent-working", task.Agen
 var agentMarks = map[string]string{task.AgentWorking: "~", task.AgentWaiting: "?", task.AgentDone: "•"}
 
 // focusColour is the icon of the session I am in.
-const focusColour = "#3ee05a" // ready's green
+const focusColour = "#ffffff"
 
 // The colours of the list's words, bright, for icons on a dark key. Grey is
 // for what is not moving, and stays quiet.
@@ -290,7 +360,27 @@ func isNumber(s string) bool {
 	return true
 }
 
+// loadingFrame is the hourglass as it is now: the sand runs, a frame a tick.
+func loadingFrame() string { return fmt.Sprintf("loading-%d", time.Now().Unix()%3+1) }
+
+func (c *companion) isLoading(p pr.PR) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.loading[fmt.Sprintf("%s#%d", p.Repo, p.Number)]
+}
+
 func (c *companion) startReview(p pr.PR) {
+	key := fmt.Sprintf("%s#%d", p.Repo, p.Number)
+	c.mu.Lock()
+	c.loading[key] = true
+	c.mu.Unlock()
+	c.refresh()
+	defer func() {
+		c.mu.Lock()
+		delete(c.loading, key)
+		c.mu.Unlock()
+		c.refresh()
+	}()
 	t, err := c.tasks.Review(c.ctx, p.Repo, p.Number, false, "")
 	if err != nil {
 		slog.Error("companion: starting a review failed", "pr", fmt.Sprintf("%s#%d", p.Repo, p.Number), "err", err)
@@ -311,12 +401,18 @@ func (c *companion) focus(ctx context.Context) {
 }
 
 // listen answers a key's press: GET or POST /press?row=R&column=C goes to
-// the task that key shows, as choosing it in the picker would. A key showing
-// none does nothing.
+// the task that key shows, as choosing it in the picker would, or opens its
+// pull request if I am there already, or turns the page if it is the key for
+// that. A key showing none does nothing.
 func (c *companion) listen(ctx context.Context) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/press", func(w http.ResponseWriter, r *http.Request) {
 		key := r.URL.Query().Get("row") + "/" + r.URL.Query().Get("column")
+		if c.turn(key) {
+			c.refresh()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		c.mu.Lock()
 		e := c.shown[key]
 		c.mu.Unlock()
@@ -335,6 +431,15 @@ func (c *companion) listen(ctx context.Context) {
 			return
 		}
 		slug := e.Task.Slug
+		// Pressed again where I already am, it opens the pull request, as
+		// a click on the session's status does.
+		if _, here, err := c.tmux.Focused(r.Context()); err == nil && here == slug {
+			if sum := task.Summarise(*e.Task); sum.Number != 0 {
+				_ = exec.CommandContext(r.Context(), "open", pr.URL(sum.Repo, sum.Number)).Run()
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		began := time.Now()
 		// As the picker does: going to a task brings its session back if it
 		// has gone, and is my turn at it, which reads a routine's news.

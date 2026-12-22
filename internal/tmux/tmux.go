@@ -16,6 +16,7 @@ import (
 
 	"github.com/allanhortle/puffin/internal/git"
 	"github.com/allanhortle/puffin/internal/run"
+	"os"
 )
 
 // Options puffin writes. The letter and the number travel separately because
@@ -97,6 +98,30 @@ func (c Client) Focused(ctx context.Context) (client, session string, err error)
 // Notify shows a message on a client's status line for a few seconds.
 func (c Client) Notify(ctx context.Context, client, message string) error {
 	_, err := c.Run(ctx, "display-message", "-c", client, "-d", "3000", message)
+	return err
+}
+
+// popupLimit is as long as a popup is waited on. It outlasts the wait.
+const popupLimit = 12 * time.Hour
+
+// Popup runs a command over what a client shows, in the directory of the pane
+// under it, and returns once it is closed. It closes itself when the command
+// succeeds, and stays to be read when it fails, so a failure of the command's
+// own is not reported again.
+func (c Client) Popup(ctx context.Context, client, session string, command ...string) error {
+	args := []string{"display-popup", "-EE", "-c", client, "-t", exact(session) + ":", "-d", "#{pane_current_path}",
+		"-S", "fg=colour242", "-b", "rounded", "-w", "60%", "-h", "50%", "--"}
+	args = append(args, command...)
+	if c.Socket != "" {
+		args = append([]string{"-L", c.Socket}, args...)
+	}
+	// Not Run, whose deadline is for commands that answer at once.
+	home, _ := os.UserHomeDir()
+	_, err := run.In(ctx, home, popupLimit, "tmux", args...)
+	var failed *run.Error
+	if errors.As(err, &failed) && strings.TrimSpace(failed.Stderr) == "" {
+		return nil
+	}
 	return err
 }
 
@@ -326,6 +351,12 @@ func (c Client) NewWindow(ctx context.Context, session, name, dir string) (windo
 		"-P", "-F", "#{window_id} #{pane_id}")
 	window, pane, _ = strings.Cut(strings.TrimSpace(out), " ")
 	return window, pane, err
+}
+
+// SelectWindow makes a window its session's current one.
+func (c Client) SelectWindow(ctx context.Context, window string) error {
+	_, err := c.Run(ctx, "select-window", "-t", window)
+	return err
 }
 
 // Split divides a pane and returns the new one: side by side when horizontal,

@@ -157,12 +157,13 @@ prompt.
 
 The repository's config says what kind: with "worktree: true" a branch and
 a worktree, otherwise a session in the clone itself, which is returned to if
-it already exists.`,
+it already exists, with a new window for an agent on the prompt.`,
 			flags: func(f *pflag.FlagSet) {
 				f.StringArrayP("repo", "r", nil, "a `REPO` other than the one you are in; repeat it for a task across several, side by side under one agent")
 				f.Bool("bare", false, "no worktree: an agent that can only read the repository")
 				f.String("name", "", "the task's `NAME`, instead of one made from the prompt")
 				edit(f, "the prompt")
+				f.Bool("dictate", false, "write the prompt in a box, for a dictation app to type into")
 				// Gone, and still answered so that they say where they went.
 				f.Bool("attach", false, "")
 				f.Bool("read", false, "")
@@ -461,7 +462,11 @@ author changed since, even across a rebase.`,
 			use: "approve [PR]", group: groupPRs,
 			short: "Approve a pull request as it stands",
 			long: `Approve a pull request as it stands, and submit with it any notes waiting
-in your pending review. Nothing means this branch's.`,
+in your pending review. Nothing means this branch's.
+
+Run at a terminal in tmux, it then goes to the top of the list, as choosing
+it in the picker would: the next thing waiting on you. An agent running it
+stays where it is.`,
 			args: one,
 			flags: func(f *pflag.FlagSet) {
 				f.StringP("message", "m", "", "the `TEXT` the review says")

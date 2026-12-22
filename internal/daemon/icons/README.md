@@ -13,8 +13,8 @@ would vanish on a dark key anyway.
 
 | Word | Sprite |
 | ---- | ------ |
-| ready | Software_Signs_Checkmark_Checkbox_Ticked_Todo |
-| building | Software_Hourglass_Sand_Time_Wait |
+| ready | Software_Email_Message_Unread_Closed |
+| building | Tools_Crafting_Smithing_Hammer |
 | checking | Software_Hourglass_Sand_Time_Wait |
 | waiting | Software_Clock_Time_Wait_2 |
 | blocked | Emoji_Hand_Wave_Cursor_Pan_Open |
@@ -22,8 +22,8 @@ would vanish on a dark key anyway.
 | conflict | Software_Warning_Sign_Triangle_Exclaimation_Mark_Error |
 | changes | Software_Speech_Bubble_Exclaimation_Mark_Quest_New |
 | comments | Software_Speech_Bubble_Three_Dots_Dialogue |
-| queued | Software_Clipbaord_List_File_Copy_Paste |
-| merged | Software_Clipboard_Todo_Tasks_Done_Checkmark |
+| queued | Software_Email_Message_Forward_Send |
+| merged | Software_Email_Message_Send_Paper_Plane |
 | closed | Software_Sign_Crossout_Cancel_Forbidden_Illegal_1 |
 | unknown | Software_Warning_Sign_Circle_Question_Mark_Help |
 | review | Software_Speech_Bubble_Question_Mark_Quest_Return_Finished |
@@ -45,9 +45,17 @@ would vanish on a dark key anyway.
 | key-mic-on | Media_Microphone_Voice_Audio_Recording_On |
 | key-settings | Software_Options_Settings_Cogwheel_Gear_Mechanics |
 | key-enter | Controller_Button_A |
+| key-page | Controller_Buttons_Start_Next_Play |
+| key-page-back | Controller_Buttons_Back_Previous_Menu |
+| key-controls | Controller_Gamepad |
+| key-new | RPG_Magic_Mana_Hearth_Stone |
+| key-start | Software_Signs_Checkmark_Checkbox_Ticked_Todo |
+| key-close | RPG_Creature_Archetypes_Undead_Skull_Death |
+| key-sweep | Tools_Crafting_Broom_Sweeping_Cleaning |
 
 | agent-working | RPG_Magic_Sparkles_Enchantment |
 | agent-waiting | Software_Warning_Sign_Circle_Question_Mark_Help |
+| loading-1, -2, -3 | Software_Hourglass_Sand_Time_Wait_Top, _Middle, _Bottom: a review being got ready, a frame a second |
 
 The `key-` ones are for the fixed keys rather than a status. The `agent-`
 ones take the place of a task's status while its agent works or asks.

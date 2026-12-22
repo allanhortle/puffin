@@ -42,6 +42,7 @@ type daemon struct {
 	tasks     *task.Manager
 	startedAt time.Time
 	shutdown  context.CancelFunc
+	companion *companion // the Stream Deck, or nil without one
 	// The daemon's own lifetime, for work that outlives the request that
 	// asked for it.
 	ctx context.Context
@@ -99,7 +100,8 @@ func Run(ctx context.Context, opts Options) error {
 		d.poller.run(ctx)
 	}()
 	if opts.Config.Companion.URL != "" {
-		go newCompanion(d, tm).run(ctx)
+		d.companion = newCompanion(d, tm)
+		go d.companion.run(ctx)
 	}
 	// A stopped daemon takes its letters down with it rather than leaving
 	// stale ones on the bar. Deferred, so it also runs when the
@@ -138,6 +140,8 @@ func Run(ctx context.Context, opts Options) error {
 	mux.HandleFunc("POST "+api.SnoozePath, d.snooze)
 	mux.HandleFunc("POST "+api.NudgePath, d.nudge)
 	mux.HandleFunc("POST "+api.ApprovingPath, d.approving)
+	mux.HandleFunc("GET "+api.BoxPath, d.boxOpen)
+	mux.HandleFunc("POST "+api.BoxPath, d.boxWrote)
 	mux.HandleFunc("GET "+api.StatsPath, d.stats)
 	mux.HandleFunc("POST "+api.ReopenPath, d.reopen)
 	mux.HandleFunc("POST "+api.RoutinesPath, d.newRoutine)

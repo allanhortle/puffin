@@ -6,6 +6,9 @@ import (
 	"image/color"
 	"image/png"
 	"testing"
+	"time"
+
+	"github.com/allanhortle/puffin/internal/config"
 )
 
 func TestKeyName(t *testing.T) {
@@ -38,7 +41,7 @@ func TestEveryWordHasAnIcon(t *testing.T) {
 	puffins := newIconSet("")
 	words := []string{"ready", "building", "waiting", "blocked", "failing", "conflict", "changes", "comments",
 		"queued", "merged", "closed", "?", "review", "updated", "reviewed", "draft", "local", "explore", "here",
-		"snoozed", "setup", "new", "checking", "broken", "quiet", "key-snooze", "key-wake", "key-approve", "key-mic", "key-mic-on", "key-settings", "key-enter", "agent-working", "agent-waiting"}
+		"snoozed", "setup", "new", "checking", "broken", "quiet", "key-snooze", "key-wake", "key-approve", "key-mic", "key-mic-on", "key-settings", "key-enter", "key-page", "key-page-back", "key-controls", "key-sweep", "key-new", "key-start", "key-close", "agent-working", "agent-waiting", "loading-1", "loading-2", "loading-3"}
 	for _, w := range words {
 		if icon := puffins.of(w, "#be2a29"); len(icon) < 100 || puffins.of(w, "") == icon {
 			t.Errorf("%s has no icon", w)
@@ -70,4 +73,59 @@ func TestDrawPixelIcon(t *testing.T) {
 	if c := at(30, 36); c.A != 0 {
 		t.Errorf("line is %v, want clear", c)
 	}
+}
+
+// Closing takes two presses on one task, close together.
+func TestCloseTakesTwoPresses(t *testing.T) {
+	c, now := &companion{}, time.Unix(1000, 0)
+	for _, press := range []struct {
+		slug  string
+		after time.Duration
+		want  bool
+	}{
+		{"a", 0, false}, {"a", time.Second, true},
+		{"a", time.Second, false}, // spent: it asks afresh
+		{"b", time.Second, false}, // another task
+		{"b", closeWait, false},   // lapsed
+		{"b", time.Second, true},
+	} {
+		now = now.Add(press.after)
+		if got := c.confirmClose(press.slug, now); got != press.want {
+			t.Errorf("%s at %v: %v, want %v", press.slug, now.Unix(), got, press.want)
+		}
+	}
+}
+
+// Ten keys hold ten tasks, or nine and one that turns the page.
+func TestPages(t *testing.T) {
+	for n, want := range map[int]int{0: 1, 10: 1, 11: 2, 18: 2, 19: 3, 27: 3, 28: 4} {
+		if got := pageCount(n, 10); got != want {
+			t.Errorf("%d tasks: %d pages, want %d", n, got, want)
+		}
+	}
+	if got := pageCount(5, 1); got != 1 {
+		t.Errorf("one key: %d pages, want 1", got)
+	}
+
+	c := &companion{cfg: config.Companion{Keys: []string{"0/0", "0/1", "0/2"}}, pager: "0/2"}
+	at := func(n, want int) {
+		t.Helper()
+		if page, _ := c.turned(n); page != want {
+			t.Errorf("on page %d of %d tasks, want %d", page, n, want)
+		}
+	}
+	at(5, 0)
+	if c.turn("0/0") {
+		t.Error("a task's key turned the page")
+	}
+	c.turn("0/2")
+	at(5, 1)
+	c.turn("0/2")
+	at(5, 2)
+	c.turn("0/2")
+	at(5, 0) // round to the first
+	c.turn("0/2")
+	c.turn("0/2")
+	at(4, 1) // the last page went
+	at(3, 0)
 }

@@ -22,13 +22,15 @@ import (
 func (c *companion) fixedKeys(mux *http.ServeMux) {
 	mux.HandleFunc("/snooze", c.act(c.snoozeHere))
 	mux.HandleFunc("/approve", c.act(c.approveHere))
+	mux.HandleFunc("/sweep", func(w http.ResponseWriter, _ *http.Request) {
+		go c.sweep()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/close", c.act(c.closeHere))
+	mux.HandleFunc("/new", c.newKey)
 	mux.HandleFunc("/hold", c.hold)
 	mux.HandleFunc("/tap", func(w http.ResponseWriter, r *http.Request) {
-		name := r.URL.Query().Get("key")
-		if err := keys.Tap(name); err != nil {
-			slog.Warn("companion: tapping a key failed", "key", name, "err", err)
-			go c.report(func(context.Context) (string, error) { return "", err })
-		}
+		c.tapOrSay(r.URL.Query().Get("key"))
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("/open", func(w http.ResponseWriter, r *http.Request) {
@@ -50,9 +52,40 @@ const holdLimit = 2 * time.Minute
 // hold presses a modifier key on ?state=down and lets it go on ?state=up,
 // for a Stream Deck key held to talk: ?key=right_cmd while Handy listens for
 // right Command. Companion sends the one on the button's press and the other
-// on its release.
+// on its release. With ?tap=enter as well, a press too short to be talking
+// taps that instead.
 func (c *companion) hold(w http.ResponseWriter, r *http.Request) {
-	name, down := r.URL.Query().Get("key"), r.URL.Query().Get("state") == "down"
+	q := r.URL.Query()
+	name, tap, down := q.Get("key"), q.Get("tap"), q.Get("state") == "down"
+	switch {
+	case tap == "":
+		c.holdOrSay(name, down)
+	case down:
+		c.talk.press(name)
+	default:
+		c.talk.release(name, tap)
+	}
+	w.WriteHeader(http.StatusNoContent) // a failure here would mark the connection
+}
+
+// holdOrSay is holdKey for a button, which is told of a failure on the
+// status line.
+func (c *companion) holdOrSay(name string, down bool) {
+	if err := c.holdKey(name, down); err != nil {
+		slog.Warn("companion: holding a key failed", "key", name, "err", err)
+		go c.report(func(context.Context) (string, error) { return "", err })
+	}
+}
+
+// tapOrSay is keys.Tap for a button, likewise.
+func (c *companion) tapOrSay(name string) {
+	if err := keys.Tap(name); err != nil {
+		slog.Warn("companion: tapping a key failed", "key", name, "err", err)
+		go c.report(func(context.Context) (string, error) { return "", err })
+	}
+}
+
+func (c *companion) holdKey(name string, down bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if t := c.held[name]; t != nil {
@@ -60,10 +93,7 @@ func (c *companion) hold(w http.ResponseWriter, r *http.Request) {
 		delete(c.held, name)
 	}
 	if err := keys.Press(name, down); err != nil {
-		slog.Warn("companion: holding a key failed", "key", name, "err", err)
-		go c.report(func(context.Context) (string, error) { return "", err })
-		w.WriteHeader(http.StatusNoContent) // a failure here would mark the connection
-		return
+		return err
 	}
 	if down {
 		c.held[name] = time.AfterFunc(holdLimit, func() {
@@ -74,7 +104,7 @@ func (c *companion) hold(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("companion: let go of a key held too long", "key", name)
 		})
 	}
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // letGo lets go of every key still held, as the daemon stops.
@@ -150,6 +180,94 @@ func (c *companion) snoozeHere(ctx context.Context, t store.Task) (string, error
 	return "snoozed " + t.Slug, nil
 }
 
+// openBox runs `puffin new --dictate` in a popup where I am, so the task is
+// for the repository I am standing in, and returns once it has gone.
+func (c *companion) openBox() {
+	client, session, err := c.tmux.Focused(c.ctx)
+	if err == nil {
+		c.focus(c.ctx) // the typing goes to the terminal
+		var self string
+		if self, err = os.Executable(); err == nil {
+			err = c.tmux.Popup(c.ctx, client, session, self, "new", "--dictate")
+		}
+	}
+	if c.ctx.Err() != nil {
+		return // the daemon stopped under it, and the popup is tmux's
+	}
+	c.report(func(context.Context) (string, error) { return "", err })
+}
+
+// closeAsk is a task the close key has been pressed on once.
+type closeAsk struct {
+	slug string
+	at   time.Time
+}
+
+// closeWait is how long the close key waits for its second press.
+const closeWait = 5 * time.Second
+
+// on says whether it is this task, and still waiting.
+func (a closeAsk) on(slug string, now time.Time) bool {
+	return a.slug == slug && now.Sub(a.at) < closeWait
+}
+
+// confirmClose is a press of the close key on a task: the first asks, and a
+// second on the same task before it lapses says yes.
+func (c *companion) confirmClose(slug string, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing.on(slug, now) {
+		c.closing = closeAsk{}
+		return true
+	}
+	c.closing = closeAsk{slug, now}
+	return false
+}
+
+// closeHere closes the task I am in, as `puffin close` does, on the second
+// press: its worktrees and its session go, and a key is easily knocked.
+// Uncommitted work still stops it.
+func (c *companion) closeHere(_ context.Context, t store.Task) (string, error) {
+	if !c.confirmClose(t.Slug, time.Now()) {
+		return "press close again to close " + t.Slug, nil
+	}
+	// Longer than a key is otherwise given: a worktree has to go.
+	ctx, cancel := context.WithTimeout(c.ctx, sweepLimit)
+	defer cancel()
+	if err := c.tasks.Close(ctx, t.Slug, false); err != nil {
+		return "", err
+	}
+	return "closed " + t.Slug, nil
+}
+
+// sweeping is the sweep's name among what is being got on with.
+const sweeping = "sweep"
+
+// sweepLimit is as long as a sweep is given: it takes away a worktree for
+// each task it closes, which is slower than anything else a key does.
+const sweepLimit = 10 * time.Minute
+
+// sweep closes every finished task, as `puffin sweep` does. A press while
+// one is under way does nothing. The key is all it says it with: an hourglass
+// while it runs, then the broom again. Only a failure goes to the status line.
+func (c *companion) sweep() {
+	c.mu.Lock()
+	busy := c.loading[sweeping]
+	c.loading[sweeping] = true
+	c.mu.Unlock()
+	if busy {
+		return
+	}
+	c.refresh()
+	ctx, cancel := context.WithTimeout(c.ctx, sweepLimit)
+	defer cancel()
+	_, err := c.tasks.Sweep(ctx)
+	c.mu.Lock()
+	delete(c.loading, sweeping)
+	c.mu.Unlock()
+	c.report(func(context.Context) (string, error) { return "", err })
+}
+
 // approveHere approves the pull request the task I am in is reviewing, as
 // `puffin approve` does, with any notes waiting in my pending review. Only
 // somebody else's: my own is not mine to approve.
@@ -176,7 +294,42 @@ func (c *companion) approveHere(ctx context.Context, t store.Task) (string, erro
 	if done.Notes > 0 {
 		said += fmt.Sprintf(" with %d pending notes", done.Notes)
 	}
+	// On to whatever is at the top of the list now, as the next thing.
+	if next, err := c.goNext(ctx, sum.Repo, sum.Number); err != nil {
+		said += "; " + err.Error()
+	} else if next != "" {
+		said += ", on to " + next
+	}
 	return said, nil
+}
+
+// goNext goes to the top of the list, past the pull request just dealt with,
+// as choosing it in the picker would, and says what that was.
+func (c *companion) goNext(ctx context.Context, repo string, number int) (string, error) {
+	all, err := c.tasks.Tasks(ctx)
+	if err != nil {
+		return "", err
+	}
+	asked, err := c.d.poller.reviews(ctx)
+	if err != nil {
+		return "", err
+	}
+	next, ok := task.Next(task.List(all, asked.PRs), repo, number)
+	switch {
+	case !ok:
+		return "", nil
+	case next.Review != nil:
+		go c.startReview(*next.Review)
+		return fmt.Sprintf("review %s#%d", next.Review.Repo, next.Review.Number), nil
+	}
+	if _, err := c.tasks.Ensure(ctx, next.Task.Slug); err != nil {
+		return "", err
+	}
+	if err := c.tmux.Switch(ctx, next.Task.Slug); err != nil {
+		return "", err
+	}
+	c.focus(ctx)
+	return next.Task.Slug, nil
 }
 
 // open goes to a session by name: a task's, brought back if it has gone, or
@@ -202,9 +355,10 @@ func (c *companion) open(ctx context.Context, name string) error {
 
 // fixedBoard is the fixed keys as the board carries them, under their own
 // names rather than a row and column, since they are wherever I put them:
-// $.snooze, $.approve, $.mic, $.settings and $.enter. Each says what pressing it would do in the session
+// $.snooze, $.approve, $.mic, $.settings, $.enter, $.sweep, $.new, $.close, and $.controls and
+// $.back for going to a Companion page of my own and back. Each says what pressing it would do in the session
 // I am in. They are white, and grey when a press would do nothing.
-func (c *companion) fixedBoard(ctx context.Context, open []store.Task) map[string]Key {
+func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[string]Key {
 	var here *store.Task
 	if _, session, err := c.tmux.Focused(ctx); err == nil {
 		for i := range open {
@@ -243,7 +397,43 @@ func (c *companion) fixedBoard(ctx context.Context, open []store.Task) map[strin
 	// A settings cog, for whatever key goes to a session of my own.
 	settings := fixed("settings", "key-settings", true)
 	enter := fixed("enter", "key-enter", true)
-	return map[string]Key{"snooze": snooze, "approve": approve, "mic": mic, "settings": settings, "enter": enter}
+
+	done := 0
+	for _, t := range all {
+		if t.State == store.TaskDone {
+			done++
+		}
+	}
+	sweep := fixed("sweep", "key-sweep", done > 0)
+	if done > 0 {
+		sweep.Name = fmt.Sprintf("sweep %d", done)
+	}
+	c.mu.Lock()
+	busy, asked := c.loading[sweeping], c.closing
+	c.mu.Unlock()
+	shut := fixed("close", "key-close", here != nil)
+	if here != nil && asked.on(here.Slug, time.Now()) {
+		// Red, the one time a fixed key is: the next press does it.
+		shut.Name, shut.Word, shut.Colour = "close?", "close?", keyColours["red"]
+		shut.Icon = c.icons.of("key-close", shut.Colour)
+	}
+	if busy {
+		sweep = fixed("sweeping", loadingFrame(), true)
+	}
+	// The new key says what it is doing, and then what a tap would do.
+	fresh := fixed("new", "key-new", true)
+	switch does := c.dictation.shows(); does {
+	case "listening":
+		fresh = fixed(does, "key-mic-on", true)
+	case "typing", "making":
+		fresh = fixed(does, loadingFrame(), true)
+	case "start":
+		fresh = fixed(does, "key-start", true)
+		fresh.Colour = keyColours["green"]
+		fresh.Icon = c.icons.of("key-start", fresh.Colour)
+	}
+	return map[string]Key{"snooze": snooze, "approve": approve, "mic": mic, "settings": settings, "enter": enter,
+		"sweep": sweep, "new": fresh, "close": shut, "controls": fixed("controls", "key-controls", true), "back": fixed("back", "key-page-back", true)}
 }
 
 // fixedDisabled is a fixed key's grey, light enough to see on a dark key.

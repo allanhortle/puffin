@@ -40,7 +40,7 @@ track of from the first prompt to merged. The loop is:
 
 A row is waiting on you in four cases:
 
-- Its bottom pull request is failing, conflicted, blocked on you, has changes requested, or has a reviewer's comments to answer.
+- Its bottom pull request is failing, conflicted, blocked on you, has changes requested, needs a review nobody is asked for, or has a reviewer's comments to answer.
 - A review is asked of you.
 - Its agent is asking you something.
 - It is a routine with news you have not read, or whose last check failed.
@@ -58,9 +58,9 @@ The status words for your own work:
 |                 | `blocked`          | Held up on you.                                                                                                                 |
 |                 | `failing`          | A check failed.                                                                                                                 |
 |                 | `conflict`         | It conflicts with its base.                                                                                                     |
-|                 | `waiting`          | Out with a reviewer.                                                                                                            |
+|                 | `waiting`          | Out with a reviewer, in blue. In red, it needs a review and nobody is asked for one.                                            |
 |                 | `changes`          | A reviewer requested changes, and has not been asked to look again.                                                             |
-|                 | `comments`         | A reviewer only commented on the commit it is on now, and is not asked again. Or it is out for review with a thread still open. |
+|                 | `comments`         | A thread is still open, even while checks run. Or a reviewer only commented on the commit it is on now, and is not asked again. |
 | No pull request | `local`            | A branch that has no pull request yet.                                                                                          |
 |                 | `explore`          | A task with no worktree.                                                                                                        |
 |                 | `here`             | A task that lives in a directory as it is, with no state to follow.                                                             |
@@ -79,7 +79,7 @@ entry in the config decides what kind of task you get:
 | The repository                     | What `puffin new` gives you                                                                                 |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | has `worktree: true`               | A branch, a worktree, and an agent in it working on the prompt.                                             |
-| anything else                      | A session in the clone itself, worked on in place. There is one per clone, so asking again takes you to it. |
+| anything else                      | A session in the clone itself, worked on in place. There is one per clone, so asking again takes you to it, with a new window and agent for the new prompt. |
 | none (you are not in a repository) | A task for `default_repo` from the config. Without that, an agent with no repository.                       |
 
 Options:
@@ -422,7 +422,8 @@ every setting.
 
 With `companion:` set, the daemon puts the open tasks on a Stream Deck run by
 [Bitfocus Companion](https://bitfocus.io/companion), the ones waiting on you
-first, and pressing a key switches tmux to its task. puffin draws nothing: it
+first, and pressing a key switches tmux to its task, or, pressed again
+once you are there, opens its pull request on Graphite. puffin draws nothing: it
 puts the board in a custom variable, as JSON keyed by `row/column`, and each
 button reads its own entry. In Companion:
 
@@ -435,8 +436,10 @@ button reads its own entry. In Companion:
    `#rrggbb`), `icon` and `icon_white` (the status as a PNG for an image
    layer, in its colour or white), `kind`, `author`, `threads`, `stack`,
    and `focused`, true on the key of the session you are in, whose `icon`
-   is green. While a task's agent is working or waiting on you, its `icon`
+   is white. While a task's agent is working or waiting on you, its `icon`
    is the agent's (sparkles, or a question mark) rather than the status's.
+   A review being got ready after a press shows a running hourglass, and
+   `word` is `loading`, until its session is there.
    `icons:` names a folder of your own icons, one PNG per status word
    (`ready.png`, `draft.png`…), in place of puffin's 1-bit pixel set: each is
    cropped to its drawing, scaled up in whole pixels, and its light fill
@@ -449,21 +452,41 @@ button reads its own entry. In Companion:
    API its own interface does, neither of them published, so a Companion
    upgrade may break it.
 
+With more tasks than keys, the last key turns the page instead of showing a
+task: on to the next, or from the last back to the first. Its entry has the
+`kind` `page`, a `name` such as `2/3`, and the `word` `next` or `first`.
+
 Fixed keys can be any other buttons, each a GET to the same port. They act on
 the session you are in, and say what they did on tmux's status line. The
 board carries snooze, approve, a microphone, a settings cog and enter under
 their names, `$.snooze`, `$.approve`, `$.mic` (with an `icon_on` for while
-it is held), `$.settings` and `$.enter`, with an `icon`, `icon_white`, `colour` and `name` saying what a
+it is held), `$.settings`, `$.enter`, `$.sweep`, `$.new`, `$.close`, `$.controls` and `$.back`, with an `icon`, `icon_white`, `colour` and `name` saying what a
 press would do where you are (`wake` on a snoozed task, `approve #10227` on a
 review), and `active` false, in grey, when it would do nothing:
 
 | Path                   | What it does                                                         |
 | ---------------------- | -------------------------------------------------------------------- |
 | `/snooze`              | Snoozes the task you are in, or wakes it.                            |
-| `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does. |
+| `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does, then goes to the top of the list. |
+| `/sweep`               | Sweeps, as `puffin sweep` does: closes every task whose pull requests have all merged or closed. An hourglass while it runs, then the broom again. |
+| `/new?key=KEY&state=down` / `up` | Makes a task by talking, for the repository you are in: see below. Without `state`, a tap. |
+| `/close`               | Closes the task you are in, as `puffin close` does, on a second press within five seconds: the first turns the key red. Uncommitted work stops it. |
 | `/open?session=NAME`   | Goes to a session: a task's, brought back if gone, or any other, made in your home directory if there is none. |
-| `/hold?key=KEY&state=down` / `up` | Holds a modifier key, such as `right_cmd`, until `up`: a button's press and release, for a dictation app's hold-to-talk key. Let go after two minutes regardless. Needs Accessibility access for the app puffin runs under. |
+| `/hold?key=KEY&state=down` / `up` | Holds a modifier key, such as `right_cmd`, until `up`: a button's press and release, for a dictation app's hold-to-talk key. Let go after two minutes regardless. With `&tap=enter` too, on both, a press under a quarter of a second taps `enter` instead, so one key talks and sends. Needs Accessibility access for the app puffin runs under. |
 | `/tap?key=KEY` | Taps `enter`, `escape`, `tab` or `space` once, into whatever app is in front, as the key on a keyboard would. |
+
+The new key is held to talk and tapped to go. Held, it opens a box in a popup
+(`puffin new --dictate`) and holds `KEY`, the one your dictation app listens
+for, until you let go; the app then types what it heard into the box. Hold it
+again to add more, and tap it to start the task. A tap with no box open opens
+an empty one to type in. `$.new` shows a microphone while it listens, an
+hourglass while the words are coming or the task is being made, and a green
+tick when a tap would start it. In the box, Enter starts the task, `alt-enter`
+is a new line, `ctrl-e` opens your editor, and Escape cancels.
+
+`$.controls` and `$.back` are icons for a second Companion page of keys of your
+own: give each button Companion's own action, **Surface: Set to page**. puffin
+has no part in which Companion page the deck is on.
 
 ### tmux
 

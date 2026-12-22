@@ -43,9 +43,6 @@ const (
 	// Making or removing a worktree takes as long as git takes.
 	taskTimeout   = 16 * time.Minute
 	watchInterval = 2 * time.Second
-
-	// Where a click on a letter lands.
-	graphiteURL = "https://app.graphite.com"
 )
 
 func daemonClient() *client.Client { return client.New(paths.Socket()) }
@@ -391,9 +388,7 @@ func statsText(got store.Stats, days int) string {
 	return b.String()
 }
 
-func prURL(p pr.PR) string {
-	return fmt.Sprintf("%s/github/pr/%s/%d", graphiteURL, p.Repo, p.Number)
-}
+func prURL(p pr.PR) string { return pr.URL(p.Repo, p.Number) }
 
 // open is where a click on the status bar lands, with whatever tmux read out
 // of the range under the pointer.
@@ -691,10 +686,54 @@ func newTask(flags flagMap, rest []string) error {
 		}
 	}
 	_, bare := flags["--bare"]
+	create := func(prompt string) (store.Task, error) {
+		return makeTask(last(flags["--name"]), prompt, repos, bare)
+	}
+	if !flags.on("--dictate") {
+		t, err := create(prompt)
+		if err != nil {
+			return err
+		}
+		return goTo(t.Slug)
+	}
+	// What was said is not to be said again: if the task could not be made,
+	// the box comes back with it, and why.
+	note := ""
+	for {
+		if prompt, err = dictate(placeName(repos), prompt, note); errors.Is(err, errNothingSaid) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		t, err := create(prompt)
+		if err == nil {
+			return goTo(t.Slug)
+		}
+		note = err.Error()
+	}
+}
 
-	name := last(flags["--name"])
+// placeName is where a new task will be, in words.
+func placeName(repos []api.RepoRef) string {
+	var names []string
+	for _, r := range repos {
+		if r.Name == "" {
+			r.Name = filepath.Base(r.Path)
+		}
+		names = append(names, r.Name)
+	}
+	if len(names) > 0 {
+		return strings.Join(names, ", ")
+	}
+	if cfg, err := config.Load(paths.Config()); err == nil && cfg.DefaultRepo != "" {
+		return cfg.DefaultRepo
+	}
+	return "no repository"
+}
+
+func makeTask(name, prompt string, repos []api.RepoRef, bare bool) (store.Task, error) {
 	var t store.Task
-	err = slow("making the task", func(ctx context.Context, c *client.Client) (err error) {
+	err := slow("making the task", func(ctx context.Context, c *client.Client) (err error) {
 		suggested := ""
 		if name == "" && wantsBranch(repos, bare) {
 			c.OnStep("naming the task")
@@ -704,10 +743,7 @@ func newTask(flags flagMap, rest []string) error {
 		t, err = c.NewTask(ctx, api.NewTask{Name: name, Prompt: prompt, Suggested: suggested, Repos: repos, Bare: bare})
 		return err
 	})
-	if err != nil {
-		return err
-	}
-	return goTo(t.Slug)
+	return t, err
 }
 
 func attach(flags flagMap, rest []string) error {

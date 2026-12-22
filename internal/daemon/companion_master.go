@@ -61,7 +61,7 @@ func (c *companion) propagate(ctx context.Context) {
 	if sum == c.masterCopied {
 		return
 	}
-	from, err := parseKey(c.page(), c.cfg.Master)
+	from, err := parseKey(c.deckPage(), c.cfg.Master)
 	if err != nil {
 		c.logMasterErr(err)
 		return
@@ -71,7 +71,7 @@ func (c *companion) propagate(ctx context.Context) {
 		if key == c.cfg.Master {
 			continue
 		}
-		to, err := parseKey(c.page(), key)
+		to, err := parseKey(c.deckPage(), key)
 		if err != nil {
 			c.logMasterErr(err)
 			return
@@ -86,7 +86,7 @@ func (c *companion) propagate(ctx context.Context) {
 	slog.Info("companion: copied the master over the other keys", "master", c.cfg.Master, "keys", len(pairs))
 }
 
-func (c *companion) page() int {
+func (c *companion) deckPage() int {
 	if c.cfg.Page == 0 {
 		return 1
 	}
@@ -114,7 +114,7 @@ func (c *companion) masterSum(ctx context.Context) (string, error) {
 		return "", err
 	}
 	defer db.Close()
-	at, err := parseKey(c.page(), c.cfg.Master)
+	at, err := parseKey(c.deckPage(), c.cfg.Master)
 	if err != nil {
 		return "", err
 	}

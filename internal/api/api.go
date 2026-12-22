@@ -36,7 +36,20 @@ const (
 	RoutinesPath  = "/v1/routines"        // POST makes one
 	ReadyPath     = "/v1/routines/ready"  // POST; its agent says it is set up
 	CheckPath     = "/v1/routines/check"  // POST; starts every stale one, or ?task= whatever its age
+	BoxPath       = "/v1/box"             // GET: a box to dictate in is open, and is told of the new key as it is pressed; POST ?text=1&pasted=1, what is in it
 	ReportPath    = "/v1/routines/report" // POST; its agent hands over a reading
+)
+
+// Box is one line of what a box being dictated into is told: what the
+// microphone is doing, and Start once when it is to make the task.
+type Box struct {
+	Mic   string `json:"mic,omitempty"`
+	Start bool   `json:"start,omitempty"`
+}
+
+const (
+	MicOn     = "on"     // listening
+	MicTyping = "typing" // stopped, with the words still to come
 )
 
 type Status struct {

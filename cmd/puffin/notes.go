@@ -11,8 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/allanhortle/puffin/internal/github"
 	"github.com/allanhortle/puffin/internal/pr"
+	"github.com/allanhortle/puffin/internal/task"
 )
 
 const (
@@ -218,5 +221,34 @@ func approve(flags flagMap, rest []string) error {
 	}
 	// GitHub's own account of it, soon, without waiting here for it.
 	c.Nudge(ctx)
-	return nil
+	// At a terminal, it is me approving, and the next thing is mine to go
+	// to. An agent approving, or a script, has nowhere to go.
+	if !term.IsTerminal(int(os.Stdout.Fd())) || os.Getenv("TMUX") == "" {
+		return nil
+	}
+	return goNext(repo, number)
+}
+
+// goNext goes to the top of the list, past a pull request just dealt with,
+// as choosing it in the picker would.
+func goNext(repo string, number int) error {
+	ctx, cancel := timeout(clientTimeout)
+	defer cancel()
+	c := daemonClient()
+	all, err := c.Tasks(ctx)
+	if err != nil {
+		return err
+	}
+	asked, err := c.Reviews(ctx)
+	if err != nil {
+		return err
+	}
+	next, ok := task.Next(task.List(all, asked.PRs), repo, number)
+	switch {
+	case !ok:
+		return nil
+	case next.Review != nil:
+		return review(next.Review.Repo, next.Review.Number, false, "")
+	}
+	return switchTo(next.Task.Slug)
 }

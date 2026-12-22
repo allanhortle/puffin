@@ -36,6 +36,9 @@ var modifiers = map[string]modifier{
 	"fn":            {63, maskFn},
 }
 
+// Holds says whether a key can be held.
+func Holds(name string) bool { _, ok := modifiers[name]; return ok }
+
 // Names is every key that can be held.
 func Names() string {
 	var names []string

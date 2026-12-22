@@ -230,6 +230,43 @@ func (c *Client) Check(ctx context.Context, task string) (api.Checked, error) {
 	return out, c.call(ctx, http.MethodPost, path, &out)
 }
 
+// Box says a box to dictate into is open, and passes on what it is told until
+// ctx ends or the daemon goes.
+func (c *Client) Box(ctx context.Context, tell func(api.Box)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://puffin"+api.BoxPath, nil)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 400 {
+		return errors.New(res.Status)
+	}
+	for dec := json.NewDecoder(res.Body); ; {
+		var b api.Box
+		if err := dec.Decode(&b); err != nil {
+			return err
+		}
+		tell(b)
+	}
+}
+
+// BoxWrote says whether anything is in the box, and whether some of it has
+// just been put there all at once.
+func (c *Client) BoxWrote(ctx context.Context, text, pasted bool) error {
+	q := url.Values{}
+	if text {
+		q.Set("text", "1")
+	}
+	if pasted {
+		q.Set("pasted", "1")
+	}
+	return c.call(ctx, http.MethodPost, api.BoxPath+"?"+q.Encode(), nil)
+}
+
 func (c *Client) Sweep(ctx context.Context) (api.Swept, error) {
 	var swept api.Swept
 	return swept, c.send(ctx, api.SweepPath, nil, &swept)
