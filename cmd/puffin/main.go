@@ -847,7 +847,7 @@ func printTask(t store.Task, detail bool) {
 	case t.InPlace:
 		fmt.Println("      " + paint("colour242", "in place, "+t.Dir))
 	case len(t.Worktrees) == 0:
-		fmt.Println("      " + paint("colour242", "exploring, no worktree"))
+		fmt.Println("      " + paint("colour242", "no worktree"))
 	}
 	for _, w := range t.Worktrees {
 		ref := w.Ref

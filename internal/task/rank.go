@@ -17,7 +17,7 @@ import (
 const (
 	Mine     = iota // something of mine is red: failing, conflicted, sent back, or waiting on me
 	Ready           // a pull request could merge
-	Idle            // nothing is waiting on anyone: exploring, or no pull request yet
+	Idle            // nothing is waiting on anyone: no pull request yet
 	Machine         // checks are running, or it is in the merge queue
 	Reviewer        // out for review
 	Asleep          // snoozed: put down here by hand until something about it moves
@@ -240,7 +240,7 @@ func Rank(t store.Task) int {
 	}
 	live := Live(t)
 	if len(live) == 0 {
-		return Idle // exploring, or open with more to do than what has merged
+		return Idle // no branch yet, or open with more to do than what has merged
 	}
 	rank := RankChange(Headline(live))
 	// Whatever is red, an agent in the middle of its turn has the move: a
@@ -310,7 +310,7 @@ func (s Summary) Numbers() string {
 // Summarise is the word for a task: the status of the pull request that
 // speaks for it, and for a finished task how it ended. With no pull request
 // there is still something to say: that the task lives in a directory as it
-// is, that it has not got as far as one, or that it is an exploration.
+// is, that it has not got as far as one.
 //
 // A task I have snoozed says so in grey, in place of its status, for as
 // long as it is asleep.
@@ -332,11 +332,9 @@ func summarise(t store.Task) Summary {
 	}
 	// Work that has not got as far as a pull request is yellow, as a draft
 	// is. Grey is for what is not moving: here, and a task that has ended.
-	out := Summary{Word: "explore", Colour: "yellow"}
+	out := Summary{Word: "local", Colour: "yellow"}
 	if t.InPlace {
 		out.Word, out.Colour = "here", "colour242"
-	} else if len(t.Changes) > 0 {
-		out.Word = "local" // more to do than what has merged
 	}
 	if t.State != store.TaskOpen {
 		out.Colour = "colour242"

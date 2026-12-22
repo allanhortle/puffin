@@ -31,7 +31,6 @@ would vanish on a dark key anyway.
 | reviewed | Emoji_Hand_Thumbs_Up |
 | draft | Software_File_Document_Page_Text_Word |
 | local | Software_File_Document_Page_Blank |
-| explore | Software_Magnifier_Zoom_Looking_Magnifying_Glass |
 | here | Software_File_Folder_Directory_Explorer |
 | snoozed | RPG_Debuff_Zzz_Sleep_Status |
 | setup | Software_Options_Settings_Tools_Mechanics_Wrench |

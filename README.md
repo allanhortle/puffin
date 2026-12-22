@@ -61,8 +61,7 @@ The status words for your own work:
 |                 | `waiting`          | Out with a reviewer, in blue. In red, it needs a review and nobody is asked for one.                                            |
 |                 | `changes`          | A reviewer requested changes, and has not been asked to look again.                                                             |
 |                 | `comments`         | A thread is still open, even while checks run. Or a reviewer only commented on the commit it is on now, and is not asked again. |
-| No pull request | `local`            | A branch that has no pull request yet.                                                                                          |
-|                 | `explore`          | A task with no worktree.                                                                                                        |
+| No pull request | `local`            | Work with no pull request yet.                                                                                                  |
 |                 | `here`             | A task that lives in a directory as it is, with no state to follow.                                                             |
 |                 | `merged`, `closed` | Finished.                                                                                                                       |
 | Any task        | `snoozed`          | You snoozed it and nothing has moved since.                                                                                     |

@@ -26,7 +26,7 @@ func TestRank(t *testing.T) {
 		state   string
 		want    int
 	}{
-		"exploring":                                    {nil, store.TaskOpen, Idle},
+		"no branch yet":                                {nil, store.TaskOpen, Idle},
 		"a branch with no pull request":                {[]store.TaskChange{local}, store.TaskOpen, Idle},
 		"failing":                                      {[]store.TaskChange{open(pr.Failing)}, store.TaskOpen, Mine},
 		"the worst of a stack wins":                    {[]store.TaskChange{open(pr.Building), open(pr.Conflict), merged}, store.TaskOpen, Mine},
@@ -171,13 +171,16 @@ func TestSummaryOfATaskWithNothingOpen(t *testing.T) {
 	if got := letter(done); !strings.Contains(got, "merged") || !strings.Contains(got, "range=user|7") {
 		t.Errorf("its session shows %q", got)
 	}
-	for word, task := range map[string]store.Task{
-		"here":    {State: store.TaskOpen, InPlace: true},
-		"explore": {State: store.TaskOpen},
-		"local":   {State: store.TaskOpen, Changes: []store.TaskChange{{Head: "fix", State: "LOCAL"}}},
+	for _, c := range []struct {
+		word string
+		task store.Task
+	}{
+		{"here", store.Task{State: store.TaskOpen, InPlace: true}},
+		{"local", store.Task{State: store.TaskOpen}}, // no branch, or not yet
+		{"local", store.Task{State: store.TaskOpen, Changes: []store.TaskChange{{Head: "fix", State: "LOCAL"}}}},
 	} {
-		if got := letter(task); !strings.Contains(got, word) || strings.Contains(got, "range") {
-			t.Errorf("want %s with nothing to click, got %q", word, got)
+		if got := letter(c.task); !strings.Contains(got, c.word) || strings.Contains(got, "range") {
+			t.Errorf("want %s with nothing to click, got %q", c.word, got)
 		}
 	}
 }
