@@ -475,7 +475,7 @@ review), and `active` false, in grey, when it would do nothing:
 | `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does, then goes to the top of the list. |
 | `/sweep`               | Sweeps, as `puffin sweep` does: closes every task whose pull requests have all merged or closed. An hourglass while it runs, then the broom again. |
 | `/new?key=KEY&state=down` / `up` | Makes a task by talking, for the repository you are in: see below. Without `state`, a tap. |
-| `/close`               | Closes the task you are in, as `puffin close` does, on a second press within five seconds: the first turns the key red. Uncommitted work stops it. |
+| `/close`               | Closes the task you are in, as `puffin close` does, on a second press within five seconds: the first turns the key red. An hourglass while it goes. Uncommitted work stops it. |
 | `/open?session=NAME`   | Goes to a session: a task's, brought back if gone, or any other, made in your home directory if there is none. |
 | `/hold?key=KEY&state=down` / `up` | Holds a modifier key, such as `right_cmd`, until `up`: a button's press and release, for a dictation app's hold-to-talk key. Let go after two minutes regardless. With `&tap=enter` too, on both, a press under a quarter of a second taps `enter` instead, so one key talks and sends. Needs Accessibility access for the app puffin runs under. |
 | `/tap?key=KEY` | Taps `enter`, `escape`, `tab` or `space` once, into whatever app is in front, as the key on a keyboard would. |
@@ -488,6 +488,12 @@ an empty one to type in. `$.new` shows a microphone while it listens, an
 hourglass while the words are coming or the task is being made, and a green
 tick when a tap would start it. In the box, Enter starts the task, `alt-enter`
 is a new line, `ctrl-e` opens your editor, and Escape cancels.
+
+`/sweep` and `/close` take `back=PAGE/ROW/COLUMN` as well, such as
+`/sweep?back=2/2/4`: a button puffin presses for you once the work is done, and
+not if it fails or, for `/close`, on the press that only asks. Give it the one
+that sets the deck to your main page, with the deck itself as its surface
+rather than "current surface": puffin's press comes from none.
 
 `$.controls` and `$.back` are icons for a second Companion page of keys of your
 own: give each button Companion's own action, **Surface: Set to page**. puffin

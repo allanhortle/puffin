@@ -5,6 +5,9 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -128,4 +131,20 @@ func TestPages(t *testing.T) {
 	c.turn("0/2")
 	at(4, 1) // the last page went
 	at(3, 0)
+}
+
+// Going back presses one button of Companion's, and nothing that is not one.
+func TestGoBack(t *testing.T) {
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path)
+	}))
+	defer server.Close()
+	c := &companion{cfg: config.Companion{URL: server.URL + "/"}, http: server.Client()}
+	for _, back := range []string{"", "2/2/4", "2/4", "../../custom-variable/puffin", "2/2/4/../5"} {
+		c.goBack(t.Context(), back)
+	}
+	if want := []string{"POST /api/location/2/2/4/press"}; !slices.Equal(asked, want) {
+		t.Errorf("asked for %v, want %v", asked, want)
+	}
 }

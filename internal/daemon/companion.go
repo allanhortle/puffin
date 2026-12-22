@@ -245,7 +245,15 @@ func (c *companion) pageKey(page, pages int) Key {
 }
 
 func (c *companion) send(ctx context.Context, body []byte) error {
-	url := strings.TrimRight(c.cfg.URL, "/") + "/api/custom-variable/" + c.variable() + "/value"
+	if err := c.post(ctx, "/api/custom-variable/"+c.variable()+"/value", body); err != nil {
+		return fmt.Errorf("custom variable %q, is it made? %w", c.variable(), err)
+	}
+	return nil
+}
+
+// post makes one call of Companion's HTTP API.
+func (c *companion) post(ctx context.Context, path string, body []byte) error {
+	url := strings.TrimRight(c.cfg.URL, "/") + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -257,7 +265,7 @@ func (c *companion) send(ctx context.Context, body []byte) error {
 	}
 	res.Body.Close()
 	if res.StatusCode >= 300 {
-		return fmt.Errorf("companion answered %s for custom variable %q: is it made?", res.Status, c.variable())
+		return fmt.Errorf("companion answered %s", res.Status)
 	}
 	return nil
 }

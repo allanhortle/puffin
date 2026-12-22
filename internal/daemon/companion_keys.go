@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"regexp"
 	"time"
 
 	"github.com/allanhortle/puffin/internal/github"
@@ -22,11 +23,15 @@ import (
 func (c *companion) fixedKeys(mux *http.ServeMux) {
 	mux.HandleFunc("/snooze", c.act(c.snoozeHere))
 	mux.HandleFunc("/approve", c.act(c.approveHere))
-	mux.HandleFunc("/sweep", func(w http.ResponseWriter, _ *http.Request) {
-		go c.sweep()
+	mux.HandleFunc("/sweep", func(w http.ResponseWriter, r *http.Request) {
+		go c.sweep(r.URL.Query().Get("back"))
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("/close", c.act(c.closeHere))
+	mux.HandleFunc("/close", func(w http.ResponseWriter, r *http.Request) {
+		c.act(func(ctx context.Context, t store.Task) (string, error) {
+			return c.closeHere(t, r.URL.Query().Get("back"))
+		})(w, r)
+	})
 	mux.HandleFunc("/new", c.newKey)
 	mux.HandleFunc("/hold", c.hold)
 	mux.HandleFunc("/tap", func(w http.ResponseWriter, r *http.Request) {
@@ -226,22 +231,73 @@ func (c *companion) confirmClose(slug string, now time.Time) bool {
 
 // closeHere closes the task I am in, as `puffin close` does, on the second
 // press: its worktrees and its session go, and a key is easily knocked.
-// Uncommitted work still stops it.
-func (c *companion) closeHere(_ context.Context, t store.Task) (string, error) {
+// Uncommitted work still stops it. The key is an hourglass while it goes, and
+// once it has, the deck is taken back.
+func (c *companion) closeHere(t store.Task, back string) (string, error) {
+	c.mu.Lock()
+	busy := c.loading[closingKey]
+	c.mu.Unlock()
+	if busy {
+		return "", nil
+	}
 	if !c.confirmClose(t.Slug, time.Now()) {
 		return "press close again to close " + t.Slug, nil
 	}
+	done, ok := c.begin(closingKey)
+	if !ok {
+		return "", nil
+	}
+	defer done()
 	// Longer than a key is otherwise given: a worktree has to go.
 	ctx, cancel := context.WithTimeout(c.ctx, sweepLimit)
 	defer cancel()
 	if err := c.tasks.Close(ctx, t.Slug, false); err != nil {
 		return "", err
 	}
+	c.goBack(ctx, back)
 	return "closed " + t.Slug, nil
 }
 
-// sweeping is the sweep's name among what is being got on with.
-const sweeping = "sweep"
+// begin says a key is at work, until done is called, unless it already is.
+func (c *companion) begin(key string) (done func(), ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.loading[key] {
+		return nil, false
+	}
+	c.loading[key] = true
+	c.refresh()
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		delete(c.loading, key)
+	}, true
+}
+
+var buttonAt = regexp.MustCompile(`^\d+/\d+/\d+$`)
+
+// goBack takes the deck back to where the fixed keys were gone to from, by
+// pressing the button that does: puffin has no part in which of Companion's
+// pages the deck is on. back is that button's page/row/column, or empty for a
+// key that leaves the deck where it is.
+func (c *companion) goBack(ctx context.Context, back string) {
+	if back == "" {
+		return
+	}
+	err := fmt.Errorf("back=%s is not page/row/column", back)
+	if buttonAt.MatchString(back) {
+		err = c.post(ctx, "/api/location/"+back+"/press", nil)
+	}
+	if err != nil {
+		slog.Warn("companion: going back failed", "err", err)
+	}
+}
+
+// The fixed keys' names among what is being got on with.
+const (
+	sweeping   = "sweep"
+	closingKey = "close"
+)
 
 // sweepLimit is as long as a sweep is given: it takes away a worktree for
 // each task it closes, which is slower than anything else a key does.
@@ -249,22 +305,20 @@ const sweepLimit = 10 * time.Minute
 
 // sweep closes every finished task, as `puffin sweep` does. A press while
 // one is under way does nothing. The key is all it says it with: an hourglass
-// while it runs, then the broom again. Only a failure goes to the status line.
-func (c *companion) sweep() {
-	c.mu.Lock()
-	busy := c.loading[sweeping]
-	c.loading[sweeping] = true
-	c.mu.Unlock()
-	if busy {
+// while it runs, then the broom again as the deck is taken back. Only a failure
+// goes to the status line, and leaves the deck where it is.
+func (c *companion) sweep(back string) {
+	done, ok := c.begin(sweeping)
+	if !ok {
 		return
 	}
-	c.refresh()
 	ctx, cancel := context.WithTimeout(c.ctx, sweepLimit)
 	defer cancel()
 	_, err := c.tasks.Sweep(ctx)
-	c.mu.Lock()
-	delete(c.loading, sweeping)
-	c.mu.Unlock()
+	done()
+	if err == nil {
+		c.goBack(ctx, back)
+	}
 	c.report(func(context.Context) (string, error) { return "", err })
 }
 
@@ -409,13 +463,16 @@ func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[
 		sweep.Name = fmt.Sprintf("sweep %d", done)
 	}
 	c.mu.Lock()
-	busy, asked := c.loading[sweeping], c.closing
+	busy, closing, asked := c.loading[sweeping], c.loading[closingKey], c.closing
 	c.mu.Unlock()
 	shut := fixed("close", "key-close", here != nil)
 	if here != nil && asked.on(here.Slug, time.Now()) {
 		// Red, the one time a fixed key is: the next press does it.
 		shut.Name, shut.Word, shut.Colour = "close?", "close?", keyColours["red"]
 		shut.Icon = c.icons.of("key-close", shut.Colour)
+	}
+	if closing {
+		shut = fixed("closing", loadingFrame(), true)
 	}
 	if busy {
 		sweep = fixed("sweeping", loadingFrame(), true)
