@@ -33,6 +33,10 @@ func (c *companion) fixedKeys(mux *http.ServeMux) {
 		})(w, r)
 	})
 	mux.HandleFunc("/new", c.newKey)
+	mux.HandleFunc("/mute", func(w http.ResponseWriter, _ *http.Request) {
+		go c.mute()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/hold", c.hold)
 	mux.HandleFunc("/tap", func(w http.ResponseWriter, r *http.Request) {
 		c.tapOrSay(r.URL.Query().Get("key"))
@@ -409,7 +413,7 @@ func (c *companion) open(ctx context.Context, name string) error {
 
 // fixedBoard is the fixed keys as the board carries them, under their own
 // names rather than a row and column, since they are wherever I put them:
-// $.snooze, $.approve, $.mic, $.settings, $.enter, $.sweep, $.new, $.close, and $.controls and
+// $.snooze, $.approve, $.mic, $.settings, $.enter, $.sweep, $.new, $.close, $.mute, and $.controls and
 // $.back for going to a Companion page of my own and back. Each says what pressing it would do in the session
 // I am in. They are white, and grey when a press would do nothing.
 func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[string]Key {
@@ -463,7 +467,7 @@ func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[
 		sweep.Name = fmt.Sprintf("sweep %d", done)
 	}
 	c.mu.Lock()
-	busy, closing, asked := c.loading[sweeping], c.loading[closingKey], c.closing
+	busy, closing, asked, call := c.loading[sweeping], c.loading[closingKey], c.closing, c.call
 	c.mu.Unlock()
 	shut := fixed("close", "key-close", here != nil)
 	if here != nil && asked.on(here.Slug, time.Now()) {
@@ -489,7 +493,7 @@ func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[
 		fresh.Colour = keyColours["green"]
 		fresh.Icon = c.icons.of("key-start", fresh.Colour)
 	}
-	return map[string]Key{"snooze": snooze, "approve": approve, "mic": mic, "settings": settings, "enter": enter,
+	return map[string]Key{"mute": c.muteKey(call, fixed), "snooze": snooze, "approve": approve, "mic": mic, "settings": settings, "enter": enter,
 		"sweep": sweep, "new": fresh, "close": shut, "controls": fixed("controls", "key-controls", true), "back": fixed("back", "key-page-back", true)}
 }
 

@@ -42,6 +42,7 @@ would vanish on a dark key anyway.
 | key-approve | Emoji_Hand_Thumbs_Up |
 | key-mic | Media_Microphone_Voice_Audio_Recording |
 | key-mic-on | Media_Microphone_Voice_Audio_Recording_On |
+| key-muted | Media_Microphone_Voice_Audio_Recording_Off_Disabled |
 | key-settings | Software_Options_Settings_Cogwheel_Gear_Mechanics |
 | key-enter | Controller_Button_A |
 | key-page | Controller_Buttons_Start_Next_Play |

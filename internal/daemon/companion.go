@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/allanhortle/puffin/internal/config"
+	"github.com/allanhortle/puffin/internal/meet"
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
 	"github.com/allanhortle/puffin/internal/task"
@@ -56,6 +57,7 @@ type companion struct {
 	loading   map[string]bool
 	dictation *dictation // the new key's
 	talk      *talk      // the microphone's
+	call      meet.Mic   // my microphone in the Meet call in front
 	closing   closeAsk   // the close key's first press, waiting on its second
 	sent      []byte     // the board as Companion was last sent it
 	at        time.Time  // when it was last sent
@@ -102,6 +104,7 @@ func (c *companion) run(ctx context.Context) {
 	defer c.letGo()
 	if c.cfg.Listen != "" {
 		go c.listen(ctx)
+		go c.watchCall(ctx)
 	}
 	tick := time.NewTicker(companionInterval)
 	defer tick.Stop()
@@ -304,9 +307,10 @@ func (c *companion) keyOf(t store.Task) Key {
 }
 
 // reviewKey is a pull request asking for my review that has no task yet, as
-// the picker's review rows show it.
+// the picker's review rows show it, but by its branch: a title is a sentence,
+// and a key has room for its first few words.
 func (c *companion) reviewKey(p pr.PR) Key {
-	return Key{Kind: "review", Name: p.Title, Letter: pr.LetterOf("review"), Icon: c.icons.of("review", keyColours["red"]), IconWhite: c.icons.of("review", ""), Word: "review", Status: "review",
+	return Key{Kind: "review", Name: branchName(p), Letter: pr.LetterOf("review"), Icon: c.icons.of("review", keyColours["red"]), IconWhite: c.icons.of("review", ""), Word: "review", Status: "review",
 		Author: p.Author, Colour: keyColours["red"]}
 }
 
@@ -324,6 +328,16 @@ const focusColour = "#ffffff"
 var keyColours = map[string]string{
 	"red": "#ff4444", "green": "#3ee05a", "yellow": "#ffd21f", "blue": "#3d9cff",
 	"magenta": "#d96bff", "cyan": "#22e0e0", "white": "#e8e8e8", "colour242": "#7a7a7a",
+}
+
+// branchName is a pull request's branch as words, without the folders it is
+// in, such as a date or whose it is, and without its ticket.
+func branchName(p pr.PR) string {
+	branch := p.Head[strings.LastIndexAny(p.Head, "/:")+1:]
+	if name := keyName(task.SlugifyName(branch)); name != "" {
+		return name
+	}
+	return p.Title
 }
 
 // taskName is a task's label as words, or without one what fits of its slug.

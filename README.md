@@ -465,7 +465,7 @@ Fixed keys can be any other buttons, each a GET to the same port. They act on
 the session you are in, and say what they did on tmux's status line. The
 board carries snooze, approve, a microphone, a settings cog and enter under
 their names, `$.snooze`, `$.approve`, `$.mic` (with an `icon_on` for while
-it is held), `$.settings`, `$.enter`, `$.sweep`, `$.new`, `$.close`, `$.controls` and `$.back`, with an `icon`, `icon_white`, `colour` and `name` saying what a
+it is held), `$.settings`, `$.enter`, `$.sweep`, `$.new`, `$.close`, `$.mute`, `$.controls` and `$.back`, with an `icon`, `icon_white`, `colour` and `name` saying what a
 press would do where you are (`wake` on a snoozed task, `approve #10227` on a
 review), and `active` false, in grey, when it would do nothing:
 
@@ -476,6 +476,7 @@ review), and `active` false, in grey, when it would do nothing:
 | `/sweep`               | Sweeps, as `puffin sweep` does: closes every task whose pull requests have all merged or closed. An hourglass while it runs, then the broom again. |
 | `/new?key=KEY&state=down` / `up` | Makes a task by talking, for the repository you are in: see below. Without `state`, a tap. |
 | `/close`               | Closes the task you are in, as `puffin close` does, on a second press within five seconds: the first turns the key red. An hourglass while it goes. Uncommitted work stops it. |
+| `/mute`                | Presses the microphone button of the Google Meet call in front, so the call shows you muted or not. Does nothing when no call is in front. Needs Accessibility access, and Meet in English. |
 | `/open?session=NAME`   | Goes to a session: a task's, brought back if gone, or any other, made in your home directory if there is none. |
 | `/hold?key=KEY&state=down` / `up` | Holds a modifier key, such as `right_cmd`, until `up`: a button's press and release, for a dictation app's hold-to-talk key. Let go after two minutes regardless. With `&tap=enter` too, on both, a press under a quarter of a second taps `enter` instead, so one key talks and sends. Needs Accessibility access for the app puffin runs under. |
 | `/tap?key=KEY` | Taps `enter`, `escape`, `tab` or `space` once, into whatever app is in front, as the key on a keyboard would. |
@@ -494,6 +495,9 @@ is a new line, `ctrl-e` opens your editor, and Escape cancels.
 not if it fails or, for `/close`, on the press that only asks. Give it the one
 that sets the deck to your main page, with the deck itself as its surface
 rather than "current surface": puffin's press comes from none.
+
+`$.mute` is a crossed-out microphone in red while you are muted, a white one
+while you are heard, and grey when Meet is not the window in front.
 
 `$.controls` and `$.back` are icons for a second Companion page of keys of your
 own: give each button Companion's own action, **Surface: Set to page**. puffin
