@@ -440,8 +440,8 @@ button reads its own entry. In Companion:
    `numbers` (open threads and stack, as `•2+4`), `mark`, `colour` (as
    `#rrggbb`), `icon` and `icon_white` (the status as a PNG for an image
    layer, in its colour or white), `kind`, `author`, `threads`, `stack`,
-   and `focused`, true on the key of the session you are in, whose `icon`
-   is white. While a task's agent is working or waiting on you, its `icon`
+   and `focused`, true on the key of the session you are in, for the
+   design to set it apart. While a task's agent is working or waiting on you, its `icon`
    is the agent's (sparkles, or a question mark) rather than the status's.
    A review being got ready after a press shows a running hourglass, and
    `word` is `loading`, until its session is there.

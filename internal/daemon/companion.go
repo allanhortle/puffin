@@ -76,7 +76,7 @@ type Key struct {
 	Name      string `json:"name"`       // the task's name, its ticket left off
 	Slug      string `json:"slug"`       // the task's name in full
 	Letter    string `json:"letter"`     // its status as a tab shows it
-	Icon      string `json:"icon"`       // its status as a picture in its colour, white on the session I am in, its agent's while it works or asks, for an image layer: a PNG data URL
+	Icon      string `json:"icon"`       // its status as a picture in its colour, its agent's while it works or asks, for an image layer: a PNG data URL
 	IconWhite string `json:"icon_white"` // the same in white, for one on its colour
 	IconOn    string `json:"icon_on"`    // a fixed key's icon while it is held, where it has one
 	Word      string `json:"word"`       // its status in words
@@ -167,12 +167,8 @@ func (c *companion) update(ctx context.Context) {
 			shown[key] = list[i]
 			if list[i].Task != nil {
 				k = c.keyOf(*list[i].Task)
-				// The session I am in has its icon in white, which no status
-				// is, so the key says where I am without the master having to
-				// ask.
-				if list[i].Task.Slug == here {
-					k.Focused, k.Icon = true, c.icons.of(k.iconName, focusColour)
-				}
+				// How the session I am in stands out is the master's to say.
+				k.Focused = list[i].Task.Slug == here
 			} else {
 				k = c.reviewKey(*list[i].Review)
 				if c.isLoading(*list[i].Review) {
@@ -319,9 +315,6 @@ func (c *companion) reviewKey(p pr.PR) Key {
 var agentIcons = map[string]string{task.AgentWorking: "agent-working", task.AgentWaiting: "agent-waiting"}
 
 var agentMarks = map[string]string{task.AgentWorking: "~", task.AgentWaiting: "?", task.AgentDone: "•"}
-
-// focusColour is the icon of the session I am in.
-const focusColour = "#ffffff"
 
 // The colours of the list's words, bright, for icons on a dark key. Grey is
 // for what is not moving, and stays quiet.
