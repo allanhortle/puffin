@@ -165,7 +165,8 @@ func list(flags flagMap, rest []string) error {
 	if since != "" && !has("--json") {
 		fmt.Println(paint("colour242", fmt.Sprintf("  %s since %s", plural(len(all), "task", "tasks"), from.Format("Mon 2 Jan 15:04"))))
 	}
-	lines := layOut(rowsOf(es), width)
+	// For eyes only: what reads the list down a pipe wants no icons.
+	lines := layOut(rowsOf(es), width, width > 0 && iconFont())
 	if wantsDetail {
 		held, err := c.PRs(ctx)
 		if err != nil {

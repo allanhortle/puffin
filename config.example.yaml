@@ -119,6 +119,10 @@ read:
         - '(?s)\A.*<!--\s*DESCRIPTION START\s*-->'
         - '(?s)<!--\s*DESCRIPTION END\s*-->.*\z'
 
+# Shows each status's icon in the list and in a session's status. It needs the
+# font in internal/glyph installed; see the README.
+# icon_font: true
+
 # A Stream Deck under Bitfocus Companion as a board of tasks, the ones waiting
 # on you first, one to a key. The board goes in the custom variable `puffin`
 # as JSON keyed by row/column; see the README for the button to make. The

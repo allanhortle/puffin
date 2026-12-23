@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/allanhortle/puffin/internal/glyph"
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
 )
@@ -351,12 +352,17 @@ func summarise(t store.Task) Summary {
 	return out
 }
 
-// letter is a task's summary as its session shows it: the word, its
+// letter is a task's summary as its session shows it: the word, with its
+// icon before it when there is a font to draw one, its
 // numbers, and whose pull request it is when it is one I
 // review. Clicking it is a click on that pull request.
-func letter(t store.Task) string {
+func letter(t store.Task, icons bool) string {
 	s := Summarise(t)
-	out := "#[fg=" + s.Colour + "]" + s.Word
+	out := "#[fg=" + s.Colour + "]"
+	if icons {
+		out += glyph.Lead(s.Word)
+	}
+	out += s.Word
 	if numbers := s.Numbers(); numbers != "" {
 		out += " " + numbers
 	}
@@ -391,7 +397,7 @@ func (m *Manager) SyncStatus(ctx context.Context) error {
 		if t.Routine != nil {
 			t.Routine.Checking = m.isChecking(t.ID)
 		}
-		letters[t.Slug] = letter(t)
+		letters[t.Slug] = letter(t, m.cfg.IconFont)
 	}
 	for session, have := range shown {
 		if want := letters[session] + StatusStyle(Foremost(agents[session])); want != have {

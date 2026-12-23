@@ -26,6 +26,7 @@ import (
 	"github.com/allanhortle/puffin/internal/config"
 	"github.com/allanhortle/puffin/internal/daemon"
 	"github.com/allanhortle/puffin/internal/git"
+	"github.com/allanhortle/puffin/internal/glyph"
 	"github.com/allanhortle/puffin/internal/paths"
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
@@ -918,6 +919,7 @@ const (
 // request it is when it is not mine, and the title.
 type pickRow struct {
 	key, status, name, author, title string
+	word, colour                     string // the status's, for its icon
 	bold                             bool
 }
 
@@ -927,9 +929,13 @@ const statusShown = lettersWidth + 1 + 2
 
 // layOut makes the rows into lines whose authors all start in one column, a
 // little past the longest name, and whose titles all start in the next. A
-// width cuts each title to fit a line that long; none leaves it whole.
-func layOut(rows []pickRow, lineWidth int) []string {
-	width, authors := 0, 0
+// width cuts each title to fit a line that long; none leaves it whole. With
+// icons, each row starts with its status's.
+func layOut(rows []pickRow, lineWidth int, icons bool) []string {
+	width, authors, lead := 0, 0, 0
+	if icons {
+		lead = glyph.LeadWidth
+	}
 	for _, r := range rows {
 		width = max(width, utf8.RuneCountInString(r.name))
 		authors = max(authors, utf8.RuneCountInString(r.author))
@@ -941,10 +947,13 @@ func layOut(rows []pickRow, lineWidth int) []string {
 			name = paint("bold", name)
 		}
 		title := []rune(r.title)
-		if room := lineWidth - statusShown - (width + 2) - (authors + 2); lineWidth > 0 && len(title) > max(room, 0) {
+		if room := lineWidth - lead - statusShown - (width + 2) - (authors + 2); lineWidth > 0 && len(title) > max(room, 0) {
 			title = append(title[:max(room-1, 0)], '…')
 		}
-		lines[i] = r.status + column(name, utf8.RuneCountInString(r.name), width+2) +
+		if icons {
+			lines[i] = paint(r.colour, glyph.Lead(r.word))
+		}
+		lines[i] += r.status + column(name, utf8.RuneCountInString(r.name), width+2) +
 			column(paint("blue", r.author), utf8.RuneCountInString(r.author), authors+2) +
 			paint("colour242", string(title))
 	}
@@ -974,9 +983,15 @@ func pickLine(t store.Task) pickRow {
 	if t.Routine != nil && t.Routine.Headline != "" {
 		title = t.Routine.Headline
 	}
-	return pickRow{key: taskRow + " " + t.Slug,
+	return pickRow{key: taskRow + " " + t.Slug, word: sum.Word, colour: sum.Colour,
 		status: column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " ",
 		name:   name, author: sum.Author, title: title, bold: true}
+}
+
+// iconFont says whether there is a font to draw the icons with.
+func iconFont() bool {
+	cfg, err := config.Load(paths.Config())
+	return err == nil && cfg.IconFont
 }
 
 func agentIcon(state string) string {
@@ -989,7 +1004,7 @@ func agentIcon(state string) string {
 // reviewLine is a pull request asking for my review that has no task yet.
 func reviewLine(p pr.PR) pickRow {
 	name := fmt.Sprintf("%s#%d", p.Repo[strings.Index(p.Repo, "/")+1:], p.Number)
-	return pickRow{key: fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number),
+	return pickRow{key: fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number), word: "review", colour: "red",
 		status: column(paint("red", "review"), len("review"), lettersWidth+1) + "  ",
 		name:   name, author: p.Author, title: p.Title}
 }
@@ -1009,7 +1024,7 @@ func pickLines() ([]string, error) {
 		return nil, err
 	}
 	rows := rowsOf(listed(all, asked.PRs))
-	out := layOut(rows, 0)
+	out := layOut(rows, 0, iconFont())
 	for i, row := range rows {
 		out[i] = row.key + "\t" + out[i]
 	}

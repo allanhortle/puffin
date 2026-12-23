@@ -32,10 +32,10 @@ func TestSinceTime(t *testing.T) {
 
 func TestLayOutCutsTitles(t *testing.T) {
 	rows := []pickRow{{status: "s", name: "short", title: "a title that is far too long to fit"}, {status: "s", name: "a-longer-name", author: "sam", title: "ok"}}
-	for _, line := range layOut(rows, statusShown+15+5+10) {
+	for _, line := range layOut(rows, statusShown+15+5+10, false) {
 		_ = line
 	}
-	got := layOut(rows, statusShown+15+5+10)[0]
+	got := layOut(rows, statusShown+15+5+10, false)[0]
 	if want := "s" + "short" + "          " + "     " + "a title t…"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}

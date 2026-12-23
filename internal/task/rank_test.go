@@ -150,11 +150,11 @@ func TestStatusNamesTheAuthorOfAReview(t *testing.T) {
 	review := store.Task{Changes: []store.TaskChange{
 		{Head: "fix", Number: 7, State: "OPEN", Status: pr.ReviewRequested, Author: "sam"},
 	}}
-	if got := letter(review); !strings.Contains(got, "review #[fg=white]sam") {
+	if got := letter(review, false); !strings.Contains(got, "review #[fg=white]sam") {
 		t.Errorf("a review does not name its author: %q", got)
 	}
 	mine := store.Task{Changes: []store.TaskChange{{Head: "fix", Number: 7, State: "OPEN", Status: pr.Ready}}}
-	if got := letter(mine); strings.Contains(got, "white") {
+	if got := letter(mine, false); strings.Contains(got, "white") {
 		t.Errorf("my own pull request names an author: %q", got)
 	}
 }
@@ -168,7 +168,7 @@ func TestSummaryOfATaskWithNothingOpen(t *testing.T) {
 	if got := Summarise(done); got.Word != "merged" || got.Number != 7 {
 		t.Errorf("a finished task: %+v", got)
 	}
-	if got := letter(done); !strings.Contains(got, "merged") || !strings.Contains(got, "range=user|7") {
+	if got := letter(done, false); !strings.Contains(got, "merged") || !strings.Contains(got, "range=user|7") {
 		t.Errorf("its session shows %q", got)
 	}
 	for _, c := range []struct {
@@ -179,7 +179,7 @@ func TestSummaryOfATaskWithNothingOpen(t *testing.T) {
 		{"local", store.Task{State: store.TaskOpen}}, // no branch, or not yet
 		{"local", store.Task{State: store.TaskOpen, Changes: []store.TaskChange{{Head: "fix", State: "LOCAL"}}}},
 	} {
-		if got := letter(c.task); !strings.Contains(got, c.word) || strings.Contains(got, "range") {
+		if got := letter(c.task, false); !strings.Contains(got, c.word) || strings.Contains(got, "range") {
 			t.Errorf("want %s with nothing to click, got %q", c.word, got)
 		}
 	}

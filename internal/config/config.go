@@ -76,6 +76,9 @@ type Config struct {
 	Repo map[string]Repo `yaml:"repos"`
 	// How `puffin read` shows a description.
 	Read Read `yaml:"read"`
+	// Whether the list and a session's status show each status's icon, which
+	// takes the font puffin has them in: see the README.
+	IconFont bool `yaml:"icon_font"`
 	// A Stream Deck driven by Bitfocus Companion, as a board of tasks.
 	Companion Companion `yaml:"companion"`
 }

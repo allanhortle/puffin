@@ -511,6 +511,19 @@ In `.tmux.conf`:
 - Bind `puffin pick` to a key.
 - Use `@puffin_status` and `@pr` in the status formats.
 
+### Icons
+
+The list and a session's status can show the Stream Deck's icon for each
+status beside its word. They are characters in a font of puffin's own:
+
+1. Install `internal/glyph/PuffinIcons.ttf`.
+2. Have the terminal use it for them. In Ghostty:
+   `font-codepoint-map = U+F5000-U+F50FF=Puffin Icons`
+3. Set `icon_font: true` in puffin's config, and `puffin restart`.
+
+They are sharpest at 14 points on a Retina screen. `internal/glyph/build.py`
+makes the font again from the icons.
+
 ### Agent state
 
 Claude Code hooks tell puffin what the agent in a pane is doing by calling

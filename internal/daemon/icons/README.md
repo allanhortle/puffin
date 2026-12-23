@@ -57,5 +57,8 @@ would vanish on a dark key anyway.
 | agent-waiting | Software_Warning_Sign_Circle_Question_Mark_Help |
 | loading-1, -2, -3 | Software_Hourglass_Sand_Time_Wait_Top, _Middle, _Bottom: a review being got ready, a frame a second |
 
+Each is a character in puffin's own font too: a new one needs a line in
+`internal/glyph/glyphs.txt`.
+
 The `key-` ones are for the fixed keys rather than a status. The `agent-`
 ones take the place of a task's status while its agent works or asks.
