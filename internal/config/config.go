@@ -76,11 +76,21 @@ type Config struct {
 	Repo map[string]Repo `yaml:"repos"`
 	// How `puffin read` shows a description.
 	Read Read `yaml:"read"`
+	// Where a task's ticket is, for the Stream Deck's key that opens it.
+	Linear Linear `yaml:"linear"`
 	// Whether the list and a session's status show each status's icon, which
 	// takes the font puffin has them in: see the README.
 	IconFont bool `yaml:"icon_font"`
 	// A Stream Deck driven by Bitfocus Companion, as a board of tasks.
 	Companion Companion `yaml:"companion"`
+}
+
+// Linear is where tickets are kept.
+type Linear struct {
+	// The workspace, as its address has it: linear.app/WORKSPACE.
+	Workspace string `yaml:"workspace"`
+	// The teams' keys, such as PROD: what a ticket's id starts with.
+	Teams []string `yaml:"teams"`
 }
 
 // Companion is a Stream Deck under Bitfocus Companion showing the tasks, the

@@ -38,6 +38,7 @@ type TaskChange struct {
 	Repo   string `json:"repo"`
 	Head   string `json:"head"`
 	Base   string `json:"base,omitempty"`
+	Title  string `json:"title,omitempty"`
 	Number int    `json:"number,omitempty"`
 	State  string `json:"state"`
 	Status string `json:"status"`
@@ -367,7 +368,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 	}
 
 	changes, err := s.DB.QueryContext(ctx, `
-		SELECT c.task_id, c.id, r.name_with_owner, c.head_ref, c.base_ref, coalesce(c.pr_number, 0), c.state, c.status,
+		SELECT c.task_id, c.id, r.name_with_owner, c.head_ref, c.base_ref, c.title, coalesce(c.pr_number, 0), c.state, c.status,
 		       coalesce(json_extract(c.snapshot, '$.unresolved'), 0), c.is_draft,
 		       CASE WHEN c.role = 'reviewer' THEN coalesce(c.author, '') ELSE '' END,
 		       coalesce(json_extract(c.snapshot, '$.head_sha'), ''),
@@ -383,7 +384,7 @@ func (s *Store) tasks(ctx context.Context, where string, args ...any) ([]Task, e
 		var task int64
 		var c TaskChange
 		var failing string
-		if err := changes.Scan(&task, &c.ID, &c.Repo, &c.Head, &c.Base, &c.Number, &c.State, &c.Status,
+		if err := changes.Scan(&task, &c.ID, &c.Repo, &c.Head, &c.Base, &c.Title, &c.Number, &c.State, &c.Status,
 			&c.Unresolved, &c.IsDraft, &c.Author, &c.HeadSHA, &c.StatusAt, &failing, &c.Told); err != nil {
 			return nil, err
 		}

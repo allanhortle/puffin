@@ -57,6 +57,7 @@ type companion struct {
 	loading   map[string]bool
 	dictation *dictation // the new key's
 	talk      *talk      // the microphone's
+	tickets   task.Tickets
 	call      meet.Mic  // my microphone in the Meet call in front
 	closing   closeAsk  // the close key's first press, waiting on its second
 	sent      []byte    // the board as Companion was last sent it
@@ -94,6 +95,7 @@ func newCompanion(d *daemon, tm tmux.Client) *companion {
 	c := &companion{ctx: d.ctx, cfg: d.opts.Config.Companion, d: d, tasks: d.tasks, tmux: tm, icons: newIconSet(d.opts.Config.Companion.Icons),
 		http: &http.Client{Timeout: 3 * time.Second}, shown: map[string]task.Entry{}, held: map[string]*time.Timer{}, kick: make(chan struct{}, 1), loading: map[string]bool{}}
 	c.dictation = c.newDictation()
+	c.tickets = task.NewTickets(d.opts.Config.Linear.Teams)
 	c.talk = &talk{hold: c.holdOrSay, tap: c.tapOrSay}
 	return c
 }

@@ -466,7 +466,7 @@ Fixed keys can be any other buttons, each a GET to the same port. They act on
 the session you are in, and say what they did on tmux's status line. The
 board carries snooze, approve, a microphone, a settings cog and enter under
 their names, `$.snooze`, `$.approve`, `$.mic` (with an `icon_on` for while
-it is held), `$.settings`, `$.enter`, `$.sweep`, `$.new`, `$.close`, `$.mute`, `$.controls` and `$.back`, with an `icon`, `icon_white`, `colour` and `name` saying what a
+it is held), `$.settings`, `$.enter`, `$.sweep`, `$.new`, `$.close`, `$.mute`, `$.ticket`, `$.controls` and `$.back`, with an `icon`, `icon_white`, `colour` and `name` saying what a
 press would do where you are (`wake` on a snoozed task, `approve #10227` on a
 review), and `active` false, in grey, when it would do nothing:
 
@@ -474,6 +474,7 @@ review), and `active` false, in grey, when it would do nothing:
 | ---------------------- | -------------------------------------------------------------------- |
 | `/snooze`              | Snoozes the task you are in, or wakes it.                            |
 | `/approve`             | Approves the pull request the task you are in reviews, as `puffin approve` does, then goes to the top of the list. |
+| `/ticket`              | Opens the Linear ticket of the task you are in: the one its pull request names in its title or branch, or the one its prompt starts with or links to. Needs `linear:` in the config. |
 | `/sweep`               | Sweeps, as `puffin sweep` does: closes every task whose pull requests have all merged or closed. An hourglass while it runs, then the broom again. |
 | `/new?key=KEY&state=down` / `up` | Makes a task by talking, for the repository you are in: see below. Without `state`, a tap. |
 | `/close`               | Closes the task you are in, as `puffin close` does, on a second press within five seconds: the first turns the key red. An hourglass while it goes. Uncommitted work stops it. |

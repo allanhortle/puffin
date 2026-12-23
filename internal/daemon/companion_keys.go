@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 func (c *companion) fixedKeys(mux *http.ServeMux) {
 	mux.HandleFunc("/snooze", c.act(c.snoozeHere))
 	mux.HandleFunc("/approve", c.act(c.approveHere))
+	mux.HandleFunc("/ticket", c.act(c.ticketHere))
 	mux.HandleFunc("/sweep", func(w http.ResponseWriter, r *http.Request) {
 		go c.sweep(r.URL.Query().Get("back"))
 		w.WriteHeader(http.StatusNoContent)
@@ -326,6 +328,23 @@ func (c *companion) sweep(back string) {
 	c.report(func(context.Context) (string, error) { return "", err })
 }
 
+// ticketHere opens the ticket the task I am in is for, in Linear's own app
+// where there is one and the browser where there is not.
+func (c *companion) ticketHere(ctx context.Context, t store.Task) (string, error) {
+	id := c.tickets.Of(t)
+	if id == "" {
+		return "", fmt.Errorf("%s names no ticket", task.Name(t))
+	}
+	at := "/issue/" + id
+	if w := c.d.opts.Config.Linear.Workspace; w != "" {
+		at = "/" + w + at
+	}
+	if exec.CommandContext(ctx, "open", "linear:/"+at).Run() == nil {
+		return "", nil
+	}
+	return "", exec.CommandContext(ctx, "open", "https://linear.app"+at).Run()
+}
+
 // approveHere approves the pull request the task I am in is reviewing, as
 // `puffin approve` does, with any notes waiting in my pending review. Only
 // somebody else's: my own is not mine to approve.
@@ -413,7 +432,7 @@ func (c *companion) open(ctx context.Context, name string) error {
 
 // fixedBoard is the fixed keys as the board carries them, under their own
 // names rather than a row and column, since they are wherever I put them:
-// $.snooze, $.approve, $.mic, $.settings, $.enter, $.sweep, $.new, $.close, $.mute, and $.controls and
+// $.snooze, $.approve, $.mic, $.settings, $.enter, $.sweep, $.new, $.close, $.mute, $.ticket, and $.controls and
 // $.back for going to a Companion page of my own and back. Each says what pressing it would do in the session
 // I am in. They are white, and grey when a press would do nothing.
 func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[string]Key {
@@ -446,6 +465,13 @@ func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[
 			approve = fixed("approve", "key-approve", true)
 			approve.Name = fmt.Sprintf("approve #%d", sum.Number)
 			approve.Author = sum.Author
+		}
+	}
+	ticket := fixed("ticket", "key-ticket", false)
+	if here != nil {
+		if id := c.tickets.Of(*here); id != "" {
+			ticket = fixed("ticket", "key-ticket", true)
+			ticket.Name = id
 		}
 	}
 	// The microphone is held for as long as I talk, and is the same
@@ -493,7 +519,7 @@ func (c *companion) fixedBoard(ctx context.Context, all, open []store.Task) map[
 		fresh.Colour = keyColours["green"]
 		fresh.Icon = c.icons.of("key-start", fresh.Colour)
 	}
-	return map[string]Key{"mute": c.muteKey(call, fixed), "snooze": snooze, "approve": approve, "mic": mic, "settings": settings, "enter": enter,
+	return map[string]Key{"mute": c.muteKey(call, fixed), "snooze": snooze, "approve": approve, "ticket": ticket, "mic": mic, "settings": settings, "enter": enter,
 		"sweep": sweep, "new": fresh, "close": shut, "controls": fixed("controls", "key-controls", true), "back": fixed("back", "key-page-back", true)}
 }
 

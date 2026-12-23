@@ -42,3 +42,4 @@ F5028 snoozed
 F5029 unknown
 F502A updated
 F502B waiting
+F502C key-ticket

@@ -119,6 +119,12 @@ read:
         - '(?s)\A.*<!--\s*DESCRIPTION START\s*-->'
         - '(?s)<!--\s*DESCRIPTION END\s*-->.*\z'
 
+# Where a task's ticket is, for the Stream Deck key that opens it. `teams` is
+# what your ticket ids start with.
+# linear:
+#   workspace: acme
+#   teams: [ENG, OPS]
+
 # Shows each status's icon in the list and in a session's status. It needs the
 # font in internal/glyph installed; see the README.
 # icon_font: true
