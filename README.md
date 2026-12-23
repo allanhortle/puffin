@@ -429,7 +429,7 @@ every setting.
 With `companion:` set, the daemon puts the open tasks on a Stream Deck run by
 [Bitfocus Companion](https://bitfocus.io/companion), the ones waiting on you
 first, and pressing a key switches tmux to its task, or, pressed again
-once you are there, opens its pull request on Graphite. puffin draws nothing: it
+once you are there, opens its pull request on Graphite, in the Chrome tab it is already in if there is one. puffin draws nothing: it
 puts the board in a custom variable, as JSON keyed by `row/column`, and each
 button reads its own entry. In Companion:
 

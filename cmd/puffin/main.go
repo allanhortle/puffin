@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/allanhortle/puffin/internal/api"
+	"github.com/allanhortle/puffin/internal/browser"
 	"github.com/allanhortle/puffin/internal/client"
 	"github.com/allanhortle/puffin/internal/config"
 	"github.com/allanhortle/puffin/internal/daemon"
@@ -403,7 +404,7 @@ func open(target string) error {
 	if err != nil {
 		return err
 	}
-	return exec.Command("open", prURL(found.PR)).Run()
+	return browser.Open(context.Background(), prURL(found.PR))
 }
 
 // here says which pull request to look for when nobody named one: the one
@@ -1159,11 +1160,11 @@ func pick(flags flagMap, _ []string) error {
 	key, chosen, _ := strings.Cut(strings.TrimRight(string(out), "\n"), "\n")
 	id, _, _ := strings.Cut(chosen, "\t")
 	fields := strings.Fields(id)
-	browser := key == "ctrl-o"
+	inBrowser := key == "ctrl-o"
 
 	switch {
 	case len(fields) == 2 && fields[0] == taskRow:
-		if !browser {
+		if !inBrowser {
 			return switchTo(fields[1])
 		}
 		ctx, cancel := timeout(clientTimeout)
@@ -1175,15 +1176,15 @@ func pick(flags flagMap, _ []string) error {
 		for _, t := range all {
 			for _, c := range t.Changes {
 				if t.Slug == fields[1] && c.Number != 0 && c.State == "OPEN" {
-					return exec.Command("open", prURL(pr.PR{Repo: c.Repo, Number: c.Number})).Run()
+					return browser.Open(context.Background(), prURL(pr.PR{Repo: c.Repo, Number: c.Number}))
 				}
 			}
 		}
 		return fmt.Errorf("%s has no open pull request", fields[1])
 	case len(fields) == 3 && fields[0] == reviewRow:
 		number, _ := strconv.Atoi(fields[2])
-		if browser {
-			return exec.Command("open", prURL(pr.PR{Repo: fields[1], Number: number})).Run()
+		if inBrowser {
+			return browser.Open(context.Background(), prURL(pr.PR{Repo: fields[1], Number: number}))
 		}
 		return review(fields[1], number, false, "")
 	}

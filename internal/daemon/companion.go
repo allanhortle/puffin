@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/allanhortle/puffin/internal/browser"
 	"github.com/allanhortle/puffin/internal/config"
 	"github.com/allanhortle/puffin/internal/meet"
 	"github.com/allanhortle/puffin/internal/pr"
@@ -451,7 +452,8 @@ func (c *companion) listen(ctx context.Context) {
 		// a click on the session's status does.
 		if _, here, err := c.tmux.Focused(r.Context()); err == nil && here == slug {
 			if sum := task.Summarise(*e.Task); sum.Number != 0 {
-				_ = exec.CommandContext(r.Context(), "open", pr.URL(sum.Repo, sum.Number)).Run()
+				// After answering: looking through the tabs can outlast the press.
+				go func() { _ = browser.Open(c.ctx, pr.URL(sum.Repo, sum.Number)) }()
 			}
 			w.WriteHeader(http.StatusNoContent)
 			return
