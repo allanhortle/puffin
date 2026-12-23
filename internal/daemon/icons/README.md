@@ -17,7 +17,7 @@ would vanish on a dark key anyway.
 | building | Tools_Crafting_Smithing_Hammer |
 | checking | Software_Hourglass_Sand_Time_Wait |
 | waiting | Software_Clock_Time_Wait_2 |
-| blocked | Emoji_Hand_Wave_Cursor_Pan_Open |
+| blocked | Tools_Crafting_Smithing_Hammer, as building is: the colour tells them apart |
 | failing | Software_Warning_Sign_Circle_Crossout_Error_Bug_Crash |
 | conflict | Software_Warning_Sign_Triangle_Exclaimation_Mark_Error |
 | changes | Software_Speech_Bubble_Exclaimation_Mark_Quest_New |

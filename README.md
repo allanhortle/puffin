@@ -28,7 +28,8 @@ track of from the first prompt to merged. The loop is:
 - **Numbers** sit after the status, in its colour: `•4` is four threads
   nobody has resolved, `+6` a stack of six pull requests.
 - **Agent states** are `~` while it is working, `?` when it is asking you
-  something, and `•` when it has finished its turn.
+  something, and `•` when it has finished its turn. With [icons](#icons) on,
+  the row's icon says the first two instead.
 
 | Key      | What it does                                                             |
 | -------- | ------------------------------------------------------------------------ |
@@ -514,7 +515,9 @@ In `.tmux.conf`:
 ### Icons
 
 The list and a session's status can show the Stream Deck's icon for each
-status beside its word. They are characters in a font of puffin's own:
+status beside its word, or its agent's while it is working (sparkles) or
+asking you something (a question mark), as the keys do. They are characters in
+a font of puffin's own:
 
 1. Install `internal/glyph/PuffinIcons.ttf`.
 2. Have the terminal use it for them. In Ghostty:

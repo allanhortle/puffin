@@ -919,22 +919,26 @@ const (
 // request it is when it is not mine, and the title.
 type pickRow struct {
 	key, status, name, author, title string
-	word, colour                     string // the status's, for its icon
+	icon, colour                     string // its icon by name, in its status's colour
+	agent                            string // its agent's mark, for a list without icons
 	bold                             bool
 }
 
-// What a row's status takes up: the status column and the space
-// after it, the agent's icon and the space after that.
-const statusShown = lettersWidth + 1 + 2
+// What a row's status takes up: the status column and the space after it. An
+// agent's mark and the space after it follow in a list without icons.
+const (
+	statusShown = lettersWidth + 1
+	markWidth   = 2
+)
 
 // layOut makes the rows into lines whose authors all start in one column, a
 // little past the longest name, and whose titles all start in the next. A
 // width cuts each title to fit a line that long; none leaves it whole. With
-// icons, each row starts with its status's.
+// icons, each row starts with its own, which speaks for its agent too.
 func layOut(rows []pickRow, lineWidth int, icons bool) []string {
-	width, authors, lead := 0, 0, 0
+	width, authors, extra := 0, 0, markWidth
 	if icons {
-		lead = glyph.LeadWidth
+		extra = glyph.LeadWidth
 	}
 	for _, r := range rows {
 		width = max(width, utf8.RuneCountInString(r.name))
@@ -947,13 +951,15 @@ func layOut(rows []pickRow, lineWidth int, icons bool) []string {
 			name = paint("bold", name)
 		}
 		title := []rune(r.title)
-		if room := lineWidth - lead - statusShown - (width + 2) - (authors + 2); lineWidth > 0 && len(title) > max(room, 0) {
+		if room := lineWidth - extra - statusShown - (width + 2) - (authors + 2); lineWidth > 0 && len(title) > max(room, 0) {
 			title = append(title[:max(room-1, 0)], '…')
 		}
 		if icons {
-			lines[i] = paint(r.colour, glyph.Lead(r.word))
+			lines[i] = paint(r.colour, glyph.Lead(r.icon)) + r.status
+		} else {
+			lines[i] = r.status + column(r.agent, shown(r.agent), markWidth)
 		}
-		lines[i] += r.status + column(name, utf8.RuneCountInString(r.name), width+2) +
+		lines[i] += column(name, utf8.RuneCountInString(r.name), width+2) +
 			column(paint("blue", r.author), utf8.RuneCountInString(r.author), authors+2) +
 			paint("colour242", string(title))
 	}
@@ -970,7 +976,6 @@ func pickLine(t store.Task) pickRow {
 	// Two columns of fixed width, so every row's name starts in the same
 	// place: the word, then its numbers, both in the word's colour.
 	letters := paint(sum.Colour, fmt.Sprintf("%-*s %-*s", wordWidth, sum.Word, numbersWidth, sum.Numbers()))
-	shown := lettersWidth
 	name := task.Name(t)
 	if t.State != store.TaskOpen {
 		name += " (" + t.State + ")"
@@ -983,8 +988,8 @@ func pickLine(t store.Task) pickRow {
 	if t.Routine != nil && t.Routine.Headline != "" {
 		title = t.Routine.Headline
 	}
-	return pickRow{key: taskRow + " " + t.Slug, word: sum.Word, colour: sum.Colour,
-		status: column(letters, shown, lettersWidth) + agentIcon(t.Agent) + " ",
+	return pickRow{key: taskRow + " " + t.Slug, icon: task.IconOf(t), colour: sum.Colour, agent: agentMark(t.Agent),
+		status: column(letters, lettersWidth, lettersWidth),
 		name:   name, author: sum.Author, title: title, bold: true}
 }
 
@@ -994,18 +999,18 @@ func iconFont() bool {
 	return err == nil && cfg.IconFont
 }
 
-func agentIcon(state string) string {
+func agentMark(state string) string {
 	if icon, ok := task.Icons[state]; ok {
 		return paint(icon.Colour, icon.Glyph)
 	}
-	return " "
+	return ""
 }
 
 // reviewLine is a pull request asking for my review that has no task yet.
 func reviewLine(p pr.PR) pickRow {
 	name := fmt.Sprintf("%s#%d", p.Repo[strings.Index(p.Repo, "/")+1:], p.Number)
-	return pickRow{key: fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number), word: "review", colour: "red",
-		status: column(paint("red", "review"), len("review"), lettersWidth+1) + "  ",
+	return pickRow{key: fmt.Sprintf("%s %s %d", reviewRow, p.Repo, p.Number), icon: "review", colour: "red",
+		status: column(paint("red", "review"), len("review"), statusShown),
 		name:   name, author: p.Author, title: p.Title}
 }
 

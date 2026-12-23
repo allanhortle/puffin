@@ -57,10 +57,10 @@ type companion struct {
 	loading   map[string]bool
 	dictation *dictation // the new key's
 	talk      *talk      // the microphone's
-	call      meet.Mic   // my microphone in the Meet call in front
-	closing   closeAsk   // the close key's first press, waiting on its second
-	sent      []byte     // the board as Companion was last sent it
-	at        time.Time  // when it was last sent
+	call      meet.Mic  // my microphone in the Meet call in front
+	closing   closeAsk  // the close key's first press, waiting on its second
+	sent      []byte    // the board as Companion was last sent it
+	at        time.Time // when it was last sent
 
 	masterCopied string // the master as it was when last copied
 	masterErr    string // the last thing that stopped a copy, said once
@@ -289,12 +289,7 @@ func (c *companion) keyOf(t store.Task) Key {
 	}
 	k := Key{Kind: "task", Author: s.Author, Name: taskName(t), Slug: t.Slug, Letter: pr.LetterOf(s.Word), Word: s.Word, Status: status, Numbers: s.Numbers(),
 		Agent: t.Agent, Mark: agentMarks[t.Agent], Colour: colour, Threads: s.Unresolved}
-	// An agent at work, or stopped to ask me something, is what the key
-	// shows: the pull request's state only matters once it has stopped.
-	k.iconName = s.Word
-	if icon, ok := agentIcons[t.Agent]; ok {
-		k.iconName = icon
-	}
+	k.iconName = task.IconOf(t)
 	k.Icon, k.IconWhite = c.icons.of(k.iconName, colour), c.icons.of(k.iconName, "")
 	if s.More > 0 {
 		k.Stack = s.More + 1
@@ -309,10 +304,6 @@ func (c *companion) reviewKey(p pr.PR) Key {
 	return Key{Kind: "review", Name: branchName(p), Letter: pr.LetterOf("review"), Icon: c.icons.of("review", keyColours["red"]), IconWhite: c.icons.of("review", ""), Word: "review", Status: "review",
 		Author: p.Author, Colour: keyColours["red"]}
 }
-
-// agentIcons is the icon a key shows in place of its status's while its
-// agent is at work or asking me something.
-var agentIcons = map[string]string{task.AgentWorking: "agent-working", task.AgentWaiting: "agent-waiting"}
 
 var agentMarks = map[string]string{task.AgentWorking: "~", task.AgentWaiting: "?", task.AgentDone: "•"}
 

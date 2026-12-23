@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/allanhortle/puffin/internal/glyph"
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
 	"github.com/allanhortle/puffin/internal/task"
@@ -166,7 +167,8 @@ func list(flags flagMap, rest []string) error {
 		fmt.Println(paint("colour242", fmt.Sprintf("  %s since %s", plural(len(all), "task", "tasks"), from.Format("Mon 2 Jan 15:04"))))
 	}
 	// For eyes only: what reads the list down a pipe wants no icons.
-	lines := layOut(rowsOf(es), width, width > 0 && iconFont())
+	icons := width > 0 && iconFont()
+	lines := layOut(rowsOf(es), width, icons)
 	if wantsDetail {
 		held, err := c.PRs(ctx)
 		if err != nil {
@@ -185,7 +187,7 @@ func list(flags flagMap, rest []string) error {
 			}
 			return printJSON(rows)
 		}
-		lines = detail(es, live, time.Now(), width)
+		lines = detail(es, live, time.Now(), width, icons)
 	}
 	for _, line := range lines {
 		fmt.Println(line)
@@ -301,29 +303,32 @@ func (e entry) about(live map[string]pr.PR, now time.Time) (howLong, who string)
 
 // detail is the list with what the picker has no room for: the pull request
 // that speaks for a row, how long it has been as it is, and who it is with.
-// The title gives way to that.
-func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []string {
+// The title gives way to that. With icons, each row starts with its own, as
+// in layOut.
+func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int, icons bool) []string {
 	type cells struct {
-		word, colour, numbers, icon string
+		word, colour, numbers, mark string
+		icon                        string
 		age, number, name, with     string
 		repo                        string
 		pr                          int
 	}
 	rows := make([]cells, len(es))
-	words, counts, icons := 0, 0, 0
+	words, counts, marks := 0, 0, 0
 	ages, numbers, names := 0, 0, 0
 	for i, e := range es {
 		c := cells{name: e.row().name}
 		c.age, c.with = e.about(live, now)
 		switch {
 		case e.task == nil:
-			c.word, c.colour = "review", "red"
+			c.word, c.colour, c.icon = "review", "red", "review"
 		default:
 			sum := task.Summarise(*e.task)
 			c.word, c.colour = sum.Word, sum.Colour
 			c.numbers = sum.Numbers()
-			if icon, ok := task.Icons[e.task.Agent]; ok {
-				c.icon = paint(icon.Colour, icon.Glyph)
+			c.icon = task.IconOf(*e.task)
+			if !icons {
+				c.mark = agentMark(e.task.Agent)
 			}
 			if sum.Number != 0 && (e.task.Routine == nil || e.task.State != store.TaskOpen) {
 				c.number, c.repo, c.pr = fmt.Sprintf("#%d", sum.Number), sum.Repo, sum.Number
@@ -331,7 +336,7 @@ func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []s
 		}
 		rows[i] = c
 		words, counts = max(words, len(c.word)), max(counts, utf8.RuneCountInString(c.numbers))
-		icons = max(icons, shown(c.icon))
+		marks = max(marks, shown(c.mark))
 		ages, numbers = max(ages, len(c.age)), max(numbers, len(c.number))
 		names = max(names, utf8.RuneCountInString(c.name))
 	}
@@ -347,10 +352,13 @@ func detail(es []entry, live map[string]pr.PR, now time.Time, lineWidth int) []s
 	for i, c := range rows {
 		line := cell(c.colour, c.word, len(c.word), words) +
 			cell(c.colour, c.numbers, utf8.RuneCountInString(c.numbers), counts) +
-			cell("", c.icon, shown(c.icon), icons) +
+			cell("", c.mark, shown(c.mark), marks) +
 			cell("colour242", fmt.Sprintf("%*s", ages, c.age), ages, ages) + " " +
 			column(linkPR(c.repo, c.pr, paint("colour242", c.number)), len(c.number), numbers+2) +
 			column(paint("bold", c.name), utf8.RuneCountInString(c.name), names+2)
+		if icons {
+			line = paint(c.colour, glyph.Lead(c.icon)) + line
+		}
 		// What does not fit is left off whole: half a name is no use.
 		if room := lineWidth - shown(line); lineWidth > 0 && shown(c.with) > room {
 			c.with = ""

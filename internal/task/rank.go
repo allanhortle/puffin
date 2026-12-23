@@ -258,14 +258,28 @@ const (
 	AgentDone    = "done"    // finished its turn
 )
 
-// Icon is how an agent's state is drawn everywhere: ~ working, ? waiting on
-// me, • finished its turn.
+// Icon is an agent's state as a character any font has, for where there is no
+// font for IconOf: ~ working, ? waiting on me, • finished its turn.
 type Icon struct{ Glyph, Colour string }
 
 var Icons = map[string]Icon{
 	AgentWorking: {"~", "colour242"},
 	AgentWaiting: {"?", "red"},
 	AgentDone:    {"•", "colour242"},
+}
+
+// agentIcons are the states that have an icon of their own.
+var agentIcons = map[string]string{AgentWorking: "agent-working", AgentWaiting: "agent-waiting"}
+
+// IconOf names the one icon a task shows, on a key, in the list and in its
+// session's status alike. An agent at work, or stopped to ask me something,
+// takes the place of the status: the pull request's state only matters once
+// it has stopped.
+func IconOf(t store.Task) string {
+	if icon, ok := agentIcons[t.Agent]; ok {
+		return icon
+	}
+	return Summarise(t).Word
 }
 
 // StatusStyle is a state as a session's status option holds it, styled for
@@ -352,15 +366,19 @@ func summarise(t store.Task) Summary {
 	return out
 }
 
-// letter is a task's summary as its session shows it: the word, with its
-// icon before it when there is a font to draw one, its
-// numbers, and whose pull request it is when it is one I
-// review. Clicking it is a click on that pull request.
+// letter is a task's summary as its session shows it: the word, its numbers,
+// and whose pull request it is when it is one I review. The task's icon goes
+// before the word when there is a font to draw it, and its agent's mark after
+// everything when there is not. Clicking it is a click on that pull request.
 func letter(t store.Task, icons bool) string {
 	s := Summarise(t)
 	out := "#[fg=" + s.Colour + "]"
 	if icons {
-		out += glyph.Lead(s.Word)
+		// One space, where the list has two: there is no column to keep here,
+		// and the icon has air of its own on either side.
+		if g := glyph.Of(IconOf(t)); g != "" {
+			out += g + " "
+		}
 	}
 	out += s.Word
 	if numbers := s.Numbers(); numbers != "" {
@@ -372,12 +390,15 @@ func letter(t store.Task, icons bool) string {
 	if s.Number != 0 {
 		out = "#[range=user|" + strconv.Itoa(s.Number) + "]" + out + "#[norange]"
 	}
-	return out + "#[default]"
+	out += "#[default]"
+	if !icons {
+		out += StatusStyle(t.Agent)
+	}
+	return out
 }
 
 // SyncStatus makes every session show, in front of its name, where its task's
-// pull request stands and what its agents are doing: B? is building with an
-// agent asking, D• a draft whose agent has finished. A session that is not a
+// pull request stands and what its agents are doing. A session that is not a
 // task shows its agents alone.
 func (m *Manager) SyncStatus(ctx context.Context) error {
 	agents, err := m.tmux.Agents(ctx)
@@ -397,16 +418,29 @@ func (m *Manager) SyncStatus(ctx context.Context) error {
 		if t.Routine != nil {
 			t.Routine.Checking = m.isChecking(t.ID)
 		}
+		t.Agent = Foremost(agents[t.Slug])
 		letters[t.Slug] = letter(t, m.cfg.IconFont)
 	}
 	for session, have := range shown {
-		if want := letters[session] + StatusStyle(Foremost(agents[session])); want != have {
+		want, isTask := letters[session]
+		if !isTask {
+			want = agentAlone(Foremost(agents[session]), m.cfg.IconFont)
+		}
+		if want != have {
 			if err := m.tmux.SetStatus(ctx, session, want); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// agentAlone is what a session that is not a task shows.
+func agentAlone(state string, icons bool) string {
+	if icon, ok := agentIcons[state]; ok && icons {
+		return "#[fg=" + Icons[state].Colour + "]" + strings.TrimSuffix(glyph.Lead(icon), " ") + "#[default]"
+	}
+	return StatusStyle(state)
 }
 
 // Foremost is the agent state that speaks for several: one that needs me,

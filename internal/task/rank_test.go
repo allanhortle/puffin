@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/allanhortle/puffin/internal/glyph"
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
 )
@@ -279,5 +280,25 @@ func TestNextPassesOverWhatWasDealtWith(t *testing.T) {
 	}
 	if _, ok := Next(list[:2], "o/r", 1); ok {
 		t.Error("with nothing else on the list, there is no next")
+	}
+}
+
+// A session's status shows one icon, the agent's while it works or asks, and
+// the plain marks only where there is no font for that.
+func TestAnAgentAtWorkTakesTheIcon(t *testing.T) {
+	for state, icon := range map[string]string{
+		"": "ready", AgentDone: "ready", AgentWorking: "agent-working", AgentWaiting: "agent-waiting",
+	} {
+		ready := store.Task{State: store.TaskOpen, Agent: state, Changes: []store.TaskChange{{Head: "fix", Number: 7, State: "OPEN", Status: pr.Ready}}}
+		if got := IconOf(ready); got != icon {
+			t.Errorf("agent %q shows %s, want %s", state, got, icon)
+		}
+		mark := StatusStyle(state)
+		if got := letter(ready, true); !strings.Contains(got, glyph.Of(icon)) || mark != "" && strings.Contains(got, mark) {
+			t.Errorf("agent %q with icons: %q", state, got)
+		}
+		if got := letter(ready, false); !strings.HasSuffix(got, mark) {
+			t.Errorf("agent %q without icons: %q", state, got)
+		}
 	}
 }
