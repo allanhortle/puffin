@@ -424,6 +424,23 @@ func (c *companion) focus(ctx context.Context) {
 	}
 }
 
+// notFromPages refuses what a web page asked for. Any page open in a browser
+// here can send a request to this machine, and a key can close a task or
+// press Enter. A browser says where a request came from, in headers a page
+// cannot take off; Companion and curl send none. An address typed in by hand
+// comes from nowhere, and is let through.
+func notFromPages(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		site, origin := r.Header.Get("Sec-Fetch-Site"), r.Header.Get("Origin")
+		if (site != "" && site != "none") || origin != "" {
+			slog.Warn("companion: refused a press from a web page", "path", r.URL.Path, "origin", origin)
+			http.Error(w, "not from a web page", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // listen answers a key's press: GET or POST /press?row=R&column=C goes to
 // the task that key shows, as choosing it in the picker would, or opens its
 // pull request if I am there already, or turns the page if it is the key for
@@ -492,7 +509,7 @@ func (c *companion) listen(ctx context.Context) {
 		slog.Error("companion: cannot listen for presses", "addr", c.cfg.Listen, "err", err)
 		return
 	}
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	server := &http.Server{Handler: notFromPages(mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		server.Close()

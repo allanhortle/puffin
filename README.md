@@ -455,6 +455,7 @@ button reads its own entry. In Companion:
    and reads on a dark key. Its press action
    is a GET to
    `http://127.0.0.1:7690/press?row=$(this:row)&column=$(this:column)`.
+   A request a web page makes is refused.
 4. Name that key as `master`. puffin copies it over every other key, and
    again whenever it changes. This reads Companion's database and uses the
    API its own interface does, neither of them published, so a Companion
