@@ -16,6 +16,7 @@ import (
 
 	"github.com/allanhortle/puffin/internal/browser"
 	"github.com/allanhortle/puffin/internal/config"
+	"github.com/allanhortle/puffin/internal/front"
 	"github.com/allanhortle/puffin/internal/meet"
 	"github.com/allanhortle/puffin/internal/pr"
 	"github.com/allanhortle/puffin/internal/store"
@@ -410,6 +411,12 @@ func (c *companion) startReview(p pr.PR) {
 	c.focus(c.ctx)
 }
 
+// looking says whether the app in front is the terminal, so that being in a
+// session is also seeing it. Not knowing counts as so.
+func (c *companion) looking(app string) bool {
+	return c.cfg.Focus == "" || app == "" || strings.EqualFold(app, c.cfg.Focus)
+}
+
 // focus brings the terminal to the front, where the task now is.
 func (c *companion) focus(ctx context.Context) {
 	if c.cfg.Focus != "" {
@@ -448,10 +455,12 @@ func (c *companion) listen(ctx context.Context) {
 			return
 		}
 		slug := e.Task.Slug
-		// Pressed again where I already am, it opens the pull request, as
-		// a click on the session's status does.
+		// Pressed where I already am, it goes back and forth between the
+		// session and its pull request.
 		if _, here, err := c.tmux.Focused(r.Context()); err == nil && here == slug {
-			if sum := task.Summarise(*e.Task); sum.Number != 0 {
+			if _, app := front.App(); !c.looking(app) {
+				c.focus(r.Context())
+			} else if sum := task.Summarise(*e.Task); sum.Number != 0 {
 				// After answering: looking through the tabs can outlast the press.
 				go func() { _ = browser.Open(c.ctx, pr.URL(sum.Repo, sum.Number)) }()
 			}

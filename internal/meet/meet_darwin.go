@@ -6,24 +6,6 @@ package meet
 #include <stdlib.h>
 #include <string.h>
 
-// The app whose window is on top. Asked of the window server, since the
-// usual way to ask is only kept up to date in a program with an event loop.
-static pid_t front_pid(void) {
-	pid_t pid = 0;
-	CFArrayRef all = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
-	if (all == NULL) return 0;
-	for (CFIndex i = 0; i < CFArrayGetCount(all) && pid == 0; i++) {
-		CFDictionaryRef w = CFArrayGetValueAtIndex(all, i);
-		int layer = -1;
-		CFNumberRef n = CFDictionaryGetValue(w, kCGWindowLayer);
-		if (n == NULL || !CFNumberGetValue(n, kCFNumberIntType, &layer) || layer != 0) continue;
-		n = CFDictionaryGetValue(w, kCGWindowOwnerPID);
-		if (n != NULL) CFNumberGetValue(n, kCFNumberIntType, &pid);
-	}
-	CFRelease(all);
-	return pid;
-}
-
 static CFTypeRef attr(AXUIElementRef e, CFStringRef name) {
 	CFTypeRef v = NULL;
 	return AXUIElementCopyAttributeValue(e, name, &v) == kAXErrorSuccess ? v : NULL;
@@ -46,9 +28,8 @@ static char *text(AXUIElementRef e, CFStringRef name) {
 	return out;
 }
 
-// front_window is the focused window of the app on top, to be released.
-static AXUIElementRef front_window(void) {
-	pid_t pid = front_pid();
+// front_window is the focused window of an app, to be released.
+static AXUIElementRef front_window(int pid) {
 	if (pid == 0) return NULL;
 	AXUIElementRef app = AXUIElementCreateApplication(pid);
 	AXUIElementSetMessagingTimeout(app, 0.5);
@@ -106,6 +87,8 @@ import (
 	"errors"
 	"fmt"
 	"unsafe"
+
+	"github.com/allanhortle/puffin/internal/front"
 )
 
 // elementLimit is how much of a page is looked through. A call is a few
@@ -127,7 +110,8 @@ func Toggle() (Mic, error) {
 }
 
 func button(press bool) (Mic, error) {
-	w := C.front_window()
+	pid, _ := front.App()
+	w := C.front_window(C.int(pid))
 	if C.none(w) != 0 {
 		return None, nil
 	}

@@ -163,3 +163,21 @@ func TestGoBack(t *testing.T) {
 		t.Errorf("asked for %v, want %v", asked, want)
 	}
 }
+
+// A key pressed on the session I am in opens its pull request only if I can
+// see the session, and otherwise brings it back.
+func TestLooking(t *testing.T) {
+	for _, c := range []struct {
+		focus, front string
+		want         bool
+	}{
+		{"Ghostty", "Ghostty", true}, {"ghostty", "Ghostty", true},
+		{"Ghostty", "Google Chrome", false}, {"Ghostty", "Slack", false},
+		{"Ghostty", "", true}, // no telling
+		{"", "Google Chrome", true},
+	} {
+		if got := (&companion{cfg: config.Companion{Focus: c.focus}}).looking(c.front); got != c.want {
+			t.Errorf("%q with %q in front: %v, want %v", c.focus, c.front, got, c.want)
+		}
+	}
+}
