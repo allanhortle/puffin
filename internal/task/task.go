@@ -35,6 +35,8 @@ const (
 	stateDir = ".puffin"
 	// A repository's pre_remove commands stop servers and containers.
 	hookTimeout = 5 * time.Minute
+	// Taking back what could not be finished, pre_remove commands included.
+	undoTimeout = 6 * time.Minute
 
 	agentToken = "<agent>"
 	setupToken = "<setup>"
@@ -346,13 +348,13 @@ func (m *Manager) New(ctx context.Context, req api.NewTask) (store.Task, error) 
 	switch len(places) {
 	case 0:
 		if err := m.openSession(ctx, t, prompt, false); err != nil {
-			return t, err
+			return store.Task{}, m.abandon(ctx, t, err)
 		}
 	case 1:
 		// The worktree's window is the session's first, and its agent has
 		// the prompt.
 		if err := m.attach(ctx, t, places[0].repo, slug, prompt); err != nil {
-			return t, err
+			return store.Task{}, m.abandon(ctx, t, err)
 		}
 	default:
 		// Work that spans repositories is one piece of work, so it is given
@@ -361,11 +363,11 @@ func (m *Manager) New(ctx context.Context, req api.NewTask) (store.Task, error) 
 		// their own: one is a keystroke away when it is wanted.
 		for _, p := range places {
 			if _, err := m.checkout(ctx, t, p.repo, slug); err != nil {
-				return t, err
+				return store.Task{}, m.abandon(ctx, t, err)
 			}
 		}
 		if err := m.openSession(ctx, t, prompt, false); err != nil {
-			return t, err
+			return store.Task{}, m.abandon(ctx, t, err)
 		}
 	}
 	return m.store.Task(ctx, slug)
@@ -469,7 +471,7 @@ func (m *Manager) Review(ctx context.Context, repo string, number int, split boo
 	}
 	m.labelSoon(ctx, t)
 	if err := m.attach(ctx, t, r, found.Head, m.cfg.ReviewPrompt); err != nil {
-		return t, err
+		return store.Task{}, m.abandon(ctx, t, err)
 	}
 	return m.store.Task(ctx, slug)
 }
@@ -587,10 +589,7 @@ func (m *Manager) resume(ctx context.Context, p pr.PR) (store.Task, error) {
 	}
 	m.labelSoon(ctx, t)
 	if err := m.attach(ctx, t, r, p.Head, ""); err != nil {
-		// Nothing was made but the row and an empty directory. Take them
-		// back, so the failure leaves no half task in the list.
-		m.store.MarkSwept(ctx, t.ID, time.Now())
-		os.RemoveAll(t.Dir)
+		err = m.abandon(ctx, t, err)
 		if strings.Contains(err.Error(), "already used by worktree") {
 			return store.Task{}, fmt.Errorf("%s is checked out in another worktree; make that one the task with `puffin adopt PATH`: %w", p.Head, err)
 		}
@@ -667,15 +666,28 @@ func (m *Manager) checkout(ctx context.Context, t store.Task, r store.Repo, bran
 	if err := git.AddWorktree(ctx, r.Path, path, branch, r.DefaultBranch); err != nil {
 		return store.Worktree{}, err
 	}
+	// Until the store knows of the worktree nothing else would ever remove it,
+	// and git would go on saying its branch is in use.
+	undo := func(err error) (store.Worktree, error) {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
+		defer cancel()
+		if undone := git.RemoveWorktree(ctx, r.Path, path, m.trash(), true); undone != nil {
+			return store.Worktree{}, fmt.Errorf("%w (and %s could not be removed: %v)", err, path, undone)
+		}
+		return store.Worktree{}, err
+	}
 	rc := m.cfg.Repo[r.Name]
 	if len(rc.Copy) > 0 {
 		step(ctx, "copying files into %s", filepath.Base(path))
 	}
 	if err := copyInto(ctx, r.Path, path, rc.Copy); err != nil {
-		return store.Worktree{}, err
+		return undo(err)
 	}
 	w := store.Worktree{TaskID: t.ID, Repo: r, Path: path, Ref: branch}
-	return w, m.store.AddWorktree(ctx, &w, r.DefaultBranch, time.Now())
+	if err := m.store.AddWorktree(ctx, &w, r.DefaultBranch, time.Now()); err != nil {
+		return undo(err)
+	}
+	return w, nil
 }
 
 // copyInto copies what a fresh checkout lacks, such as untracked env files,
@@ -1271,6 +1283,26 @@ func (m *Manager) close(ctx context.Context, t store.Task, force bool) error {
 		return m.tmux.KillSession(ctx, t.Slug)
 	}
 	return nil
+}
+
+// abandon takes back a task that could not be finished being made, so that a
+// failure leaves no half task in the list and asking again starts clean. It
+// returns the failure. Only for a task made by this very request: everything
+// in it is puffin's own, so nothing of mine is lost by force. What was asked
+// for stays in the row, as with any swept task.
+func (m *Manager) abandon(ctx context.Context, t store.Task, why error) error {
+	// What stopped it may be ctx running out, which must not stop this too.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
+	defer cancel()
+	step(ctx, "taking back %s", t.Slug)
+	made, err := m.store.Task(ctx, t.Slug) // with the worktrees it got as far as
+	if err == nil {
+		err = m.close(ctx, made, true)
+	}
+	if err != nil {
+		return fmt.Errorf("%w (and %s could not be cleared away: %v)", why, t.Slug, err)
+	}
+	return why
 }
 
 // Sweep closes every task that is done, and reports which it closed and

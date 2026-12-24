@@ -111,13 +111,13 @@ func (m *Manager) NewRoutine(ctx context.Context, req api.NewRoutine) (store.Tas
 		return store.Task{}, err
 	}
 	if err := m.store.CreateRoutine(ctx, t.ID, *t.Routine); err != nil {
-		return t, err
+		return store.Task{}, m.abandon(ctx, t, err)
 	}
 	if req.Name == "" {
 		m.labelSoon(ctx, t)
 	}
 	if err := m.openSession(ctx, t, strings.ReplaceAll(m.cfg.RoutinePrompt, taskToken, slug)+prompt, false); err != nil {
-		return t, err
+		return store.Task{}, m.abandon(ctx, t, err)
 	}
 	return m.store.Task(ctx, slug)
 }
