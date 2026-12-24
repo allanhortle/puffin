@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -233,10 +234,12 @@ type Client struct {
 
 	mu    sync.Mutex
 	token string
+	// Pull requests asked after that GitHub says are not there, each said once.
+	missing map[Ref]bool
 }
 
 func New() *Client {
-	return &Client{http: &http.Client{Timeout: fetchTimeout}}
+	return &Client{http: &http.Client{Timeout: fetchTimeout}, missing: map[Ref]bool{}}
 }
 
 // The token is gh's, so puffin has no credentials of its own to manage.
@@ -349,6 +352,9 @@ type Ref struct {
 // reviewer submitted on it. It is how a pull request stays in view after it
 // has been reviewed, when it no longer turns up in any search: nothing else
 // says that its author has pushed again, or that it merged.
+//
+// One that is no longer there, or no longer mine to see, is left out of the
+// answer. It must not cost the others theirs.
 func (c *Client) FetchWatched(ctx context.Context, reviewer string, refs []Ref) ([]Node, error) {
 	if len(refs) == 0 {
 		return nil, nil
@@ -369,15 +375,54 @@ func (c *Client) FetchWatched(ctx context.Context, reviewer string, refs []Ref) 
 		PullRequest *Node `json:"pullRequest"`
 	}
 	if err := c.graphql(ctx, query.String(), map[string]string{"reviewer": reviewer}, &data); err != nil {
-		return nil, err
-	}
-	var nodes []Node
-	for i := range refs {
-		if found := data["w"+strconv.Itoa(i)]; found != nil && found.PullRequest != nil {
-			nodes = append(nodes, *found.PullRequest)
+		var refused queryErrors
+		if data == nil || !errors.As(err, &refused) || !refused.allNotFound() {
+			return nil, err
 		}
 	}
+	var nodes []Node
+	for i, ref := range refs {
+		found := data["w"+strconv.Itoa(i)]
+		there := found != nil && found.PullRequest != nil
+		if there {
+			nodes = append(nodes, *found.PullRequest)
+		}
+		c.noteMissing(ref, !there)
+	}
 	return nodes, nil
+}
+
+// noteMissing logs a pull request that has gone the first time it is not
+// found, since it is asked after on every fetch.
+func (c *Client) noteMissing(ref Ref, missing bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if missing && !c.missing[ref] {
+		slog.Warn("a watched pull request was not found", "repo", ref.Repo, "pr", ref.Number)
+	}
+	if missing {
+		c.missing[ref] = true
+	} else {
+		delete(c.missing, ref)
+	}
+}
+
+// queryErrors is what GraphQL says went wrong. The rest of the query may have
+// been answered all the same.
+type queryErrors []struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
+func (e queryErrors) Error() string { return "graphql: " + e[0].Message }
+
+func (e queryErrors) allNotFound() bool {
+	for _, one := range e {
+		if one.Type != "NOT_FOUND" {
+			return false
+		}
+	}
+	return true
 }
 
 // FetchPRs asks for author's open pull requests, their recently closed ones,
@@ -411,7 +456,9 @@ func (c *Client) graphql(ctx context.Context, query string, variables map[string
 	return c.graphqlAny(ctx, query, vars, out)
 }
 
-// graphqlAny is graphql for variables that are not all strings.
+// graphqlAny is graphql for variables that are not all strings. When GitHub
+// answers only part of a query, out holds that part and the error is a
+// queryErrors.
 func (c *Client) graphqlAny(ctx context.Context, query string, variables map[string]any, out any) error {
 	payload, err := json.Marshal(map[string]any{"query": query, "variables": variables})
 	if err != nil {
@@ -433,17 +480,21 @@ func (c *Client) graphqlAny(ctx context.Context, query string, variables map[str
 	}
 	var body struct {
 		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
+		Errors queryErrors     `json:"errors"`
 	}
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		return fmt.Errorf("graphql: %w", err)
 	}
+	empty := len(body.Data) == 0 || string(body.Data) == "null"
 	if len(body.Errors) > 0 {
-		return fmt.Errorf("graphql: %s", body.Errors[0].Message)
+		if !empty {
+			if err := json.Unmarshal(body.Data, out); err != nil {
+				return fmt.Errorf("%w (and its data: %v)", body.Errors, err)
+			}
+		}
+		return body.Errors
 	}
-	if len(body.Data) == 0 || string(body.Data) == "null" {
+	if empty {
 		return errors.New("graphql: empty reply")
 	}
 	return json.Unmarshal(body.Data, out)
